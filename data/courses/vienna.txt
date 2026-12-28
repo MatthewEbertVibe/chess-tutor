@@ -1,0 +1,52 @@
+# Vienna Game
+key vienna
+side white
+shelf white
+level Fun and attacking
+about Bring out the queen's knight first, so that your f-pawn is still free to charge. Many opponents don't know what to do about it.
+plan Play f4 to attack the centre and open the f-file for your rook.
+plan Aim the bishop on c4 at f7.
+plan When the centre opens, castle and get your rook to the f-file quickly.
+watch After f4 your king is a little open. Look out for ...Qh4+ before every move until you have castled.
+
+## The Vienna Gambit
+about Black's best reply is ...d5. This is how to keep the initiative.
+e4 | You take the centre and open lines for the queen and a bishop. {d5 f5}
+e5 | Black does the same.
+Nc3 | You protect e4 first, and leave the f-pawn free to move. {c3e4}
+Nf6 | The most common reply. {f6e4}
+f4 | The gambit: you attack e5. {f4e5}
+d5 | The best answer: Black strikes back in the centre.
+fxe5 | You take and attack the knight. {e5f6}
+Nxe4 | The knight jumps into the middle.
+Nf3 | You develop and cover h4, so there is no queen check there. {f3h4}
+Be7 | Black prepares to castle.
+Qe2 | You question the knight on e4. {e2e4}
+Nxc3 | Black trades it.
+dxc3 | You take towards the d-pawn, which opens your bishop. Bf4 and castling queenside give you easy, active play. {c1f4}
+
+## Trap: Black takes the f-pawn
+about Accepting the gambit on move three lets you push the knight all the way home.
+> e4 e5 Nc3 Nf6 f4
+exf4 | It looks free, but it lets your e-pawn advance.
+e5 | The knight has no good square. {e5f6}
+Ng8 | Back home: Black has lost two moves.
+Nf3 | You develop and stop ...Qh4+. {f3h4}
+d6 | Black attacks your pawn. {d6e5}
+d4 | You support it with a full pawn centre. {d4e5}
+dxe5 | Black opens the position.
+Qe2 | The e-pawn is pinned in front of the king, so it can't run. {e2e5}
+Be7 | Black blocks the file.
+Qxe5 | You take back. The f4 pawn falls next, and you are far ahead in development. {e5f4 c1f4}
+
+## Against 2...Nc6
+about Black defends e5 with the knight. Develop first, then play f4.
+> e4 e5 Nc3
+Nc6 | Black protects e5. {c6e5}
+Bc4 | The bishop aims at f7. {c4f7}
+Nf6 | Black develops.
+d3 | You protect e4 and open your other bishop.
+Bc5 | Black's bishop looks at f2. {c5f2}
+f4 | Now that e4 is solid, you strike. {f4e5}
+d6 | Black supports e5.
+Nf3 | You attack e5 again. Black's bishop stops you castling for now, so trade it with Na4 when you can. {f3e5 c3a4}

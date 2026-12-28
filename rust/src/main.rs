@@ -5,13 +5,17 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod badge;
 mod board;
+mod board3d;
 mod book;
 mod chess;
 mod chesscom;
 mod coach;
 mod engine;
 mod look;
+mod openings;
+mod review_page;
 mod system;
 mod view;
 
@@ -120,6 +124,7 @@ impl eframe::App for Window {
                 News::Errand(n) => self.app.on_errand(n),
             }
         }
+        self.app.today = system::today();
         view::show(ui, &mut self.app);
         for order in std::mem::take(&mut self.app.orders) {
             self.carry_out(order);
@@ -134,5 +139,12 @@ fn main() -> eframe::Result {
         .with_min_inner_size(vec2(960.0, 640.0))
         .with_icon(icon);
     let options = eframe::NativeOptions { viewport, ..Default::default() };
-    eframe::run_native("Chess Tutor", options, Box::new(|cc| Ok(Box::new(Window::new(&cc.egui_ctx)))))
+    eframe::run_native(
+        "Chess Tutor",
+        options,
+        Box::new(|cc| {
+            board3d::install(cc);
+            Ok(Box::new(Window::new(&cc.egui_ctx)))
+        }),
+    )
 }

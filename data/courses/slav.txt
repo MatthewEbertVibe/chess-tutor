@@ -1,0 +1,57 @@
+# Slav Defense
+key slav
+side black
+shelf d4
+level Solid with a free bishop
+about Support d5 with the c-pawn, so your light-squared bishop isn't shut in. Then take on c4 when it annoys White most.
+plan Get the c8 bishop out to f5 before you play ...e6.
+plan Take on c4 when White can't take back at once.
+plan Free your game later with ...c5 or ...e5.
+watch If your bishop leaves c8, check b7. Qb3 often attacks it.
+
+## The main line
+about You take on c4, and White has to spend time getting the pawn back.
+d4 | White takes the centre.
+d5 | You stop e4. {d5e4}
+c4 | White attacks d5. {c4d5}
+c6 | You support it and leave the c8 bishop free. {c6d5}
+Nf3 | White develops.
+Nf6 | So do you.
+Nc3 | White adds pressure on d5. {c3d5}
+dxc4 | Now you take, because ...b5 is possible. {b7b5}
+a4 | White stops ...b5, but weakens b4. {b4}
+Bf5 | The bishop comes out and covers e4. {f5e4}
+e3 | White goes after the c4 pawn. {f1c4}
+e6 | You open the other bishop's path. {f8b4}
+Bxc4 | White wins the pawn back.
+Bb4 | You use the hole on b4 and pin the knight that supports e4. {b4c3}
+O-O | White castles.
+O-O | So do you. Next come ...Nbd7 and a well-timed ...e5 or ...c5.
+
+## The exchange
+about White trades early. Develop in the same way and you are fine.
+> d4 d5 c4 c6
+cxd5 | White takes.
+cxd5 | You take back, and the position is symmetrical.
+Nc3 | White develops.
+Nc6 | You develop. There is no c-pawn left for the knight to block.
+Nf3 | Another developing move.
+Nf6 | You keep pace.
+Bf4 | White's bishop comes out.
+Bf5 | Yours does too, before ...e6.
+e3 | White opens the other bishop.
+e6 | You do the same.
+Bb5 | White pins your knight. {b5c6}
+Nd7 | You guard e5, so White can't add a knight there to the pressure on c6. Next come ...Be7 and castling. {d7e5}
+
+## Against the quiet 4.e3
+about White shuts in the bishop on c1. Yours comes out at once.
+> d4 d5 c4 c6 Nf3 Nf6
+e3 | White protects c4, but blocks the bishop on c1.
+Bf5 | You take your chance. {f5b1}
+Nc3 | White develops.
+e6 | You support d5.
+Nh4 | White wants to trade your good bishop. {h4f5}
+Bg6 | You let White take, on your terms.
+Nxg6 | White takes the bishop.
+hxg6 | You open the h-file for your rook. Your position is very hard to break down. {h8h2}

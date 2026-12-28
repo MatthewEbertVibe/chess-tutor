@@ -1,0 +1,61 @@
+# Ruy Lopez
+key ruy-lopez
+side white
+shelf white
+level A classic to grow into
+about The bishop goes to b5 to bother the knight that defends e5. You build pressure slowly, and it can last the whole game.
+plan Play c3 and d4 to build a full pawn centre.
+plan Keep the light-squared bishop. From b3 or c2 it aims at Black's king.
+plan Bring the b1 knight round through d2 and f1 to g3.
+watch Taking on c6 and then on e5 does not win a pawn early on: ...Qd4 attacks your knight and e4 and wins it back.
+
+## The closed main line
+about The position that champions have played for more than a century.
+e4 | You take the centre and open lines for the queen and a bishop. {d5 f5}
+e5 | Black meets you in the middle.
+Nf3 | You develop and attack e5. {f3e5}
+Nc6 | The knight defends the pawn. {c6e5}
+Bb5 | You put pressure on the defender of e5. It isn't a threat yet, but Black has to keep it in mind. {b5c6}
+a6 | Black asks the bishop what it wants. {a6b5}
+Ba4 | You keep the pressure and keep the bishop. {a4c6}
+Nf6 | Black attacks e4. {f6e4}
+O-O | You castle and leave e4 alone. If Black takes it, your rook wins the pawn back on the open e-file.
+Be7 | Black closes the e-file and gets ready to castle.
+Re1 | Now e4 is protected, so taking on c6 and e5 becomes a real threat. {e1e4}
+b5 | Black deals with that by pushing the bishop away. {b5a4}
+Bb3 | The bishop lands on an excellent diagonal. {b3f7}
+d6 | Black supports e5 and frees the other bishop.
+c3 | This prepares d4 and gives the bishop a home on c2. {c3d4 b3c2}
+O-O | Black is safely castled.
+h3 | It stops ...Bg4, which would pin your knight and weaken your hold on d4. Now d4 comes next. {g4}
+
+## The exchange
+about Trade on c6 for a better pawn structure and a simpler game.
+> e4 e5 Nf3 Nc6 Bb5 a6
+Bxc6 | You give up the bishop to double Black's pawns.
+dxc6 | Black takes towards the outside so as to open lines for the bishops.
+O-O | Now e5 really is hanging, since your e4 pawn is safe. {f3e5}
+f6 | Black protects it.
+d4 | You open the centre. {d4e5}
+exd4 | Black takes.
+Nxd4 | You have four pawns against three on the kingside, and that is your long-term advantage.
+c5 | Black chases the knight.
+Nb3 | It steps back, out of trouble.
+Qxd1 | The queens come off.
+Rxd1 | Your rook takes the open file. In the endgame your extra kingside pawn can become a passed pawn. {d1d8}
+
+## Against the Berlin
+about Black ignores the bishop and goes for e4. A simple reply gives you a comfortable game.
+> e4 e5 Nf3 Nc6 Bb5
+Nf6 | The Berlin Defense: Black attacks e4 straight away. {f6e4}
+O-O | You castle and let Black take.
+Nxe4 | Black accepts.
+Re1 | The rook attacks the knight and looks through it at e5. {e1e4}
+Nd6 | The knight retreats and hits your bishop. {d6b5}
+Nxe5 | You take the pawn back, with a rook behind you on the e-file. {e1e5}
+Be7 | Black blocks the file so the king is not caught.
+Bf1 | The bishop drops back to safety. It will come out again later.
+Nxe5 | Black trades knights.
+Rxe5 | Your rook is active in the middle of the board.
+O-O | Black castles.
+d4 | You take the centre and open your other bishop. Your pieces come out easily, and Black's are a little cramped.

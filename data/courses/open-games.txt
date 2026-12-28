@@ -1,0 +1,73 @@
+# Classical 1...e5
+key open-games
+side black
+shelf e4
+level Learn the basics well
+about Meet 1.e4 with 1...e5 and develop naturally. These lines cover what White will actually throw at you, from Scholar's Mate to the Ruy Lopez.
+plan Get both knights and the dark-squared bishop out, then castle.
+plan Break with ...d5 whenever it is safe.
+plan Keep f7 covered until you have castled.
+watch If White's queen comes out early, don't panic. Develop with moves that attack her.
+
+## Stop Scholar's Mate
+about The four-move checkmate, and how to gain from it.
+e4 | White takes the centre.
+e5 | You take your share. {d4 f4}
+Qh5 | White brings the queen out early and attacks e5. {h5e5 h5f7}
+Nc6 | Protect the pawn first. {c6e5}
+Bc4 | Now White threatens checkmate on f7. {c4f7 h5f7}
+g6 | You block the queen and chase her away. {g6h5}
+Qf3 | She threatens mate on f7 again. {f3f7}
+Nf6 | You block her with a developing move.
+Ne2 | White develops, but the queen is in the way of the knight's best square.
+Bg7 | You will castle next. You are developing with ease while White's queen is still looking for a home.
+
+## Against the Italian
+about Develop, castle, and tuck the bishop away on a7.
+> e4 e5
+Nf3 | White attacks e5. {f3e5}
+Nc6 | You defend it. {c6e5}
+Bc4 | White aims at f7. {c4f7}
+Bc5 | You put your bishop on its best diagonal. {c5f2}
+c3 | White prepares d4. {c3d4}
+Nf6 | You attack e4, so d4 is harder to arrange. {f6e4}
+d3 | White protects the pawn.
+d6 | You support e5 and open the other bishop.
+O-O | White castles.
+O-O | You castle.
+Re1 | White supports e4.
+a6 | You make room on a7. {c5a7}
+Bb3 | White's bishop steps back too.
+Ba7 | It is safe from d4 and b4, and still looks at f2. {a7f2}
+h3 | White stops ...Bg4.
+h6 | You stop Bg5. Later, ...Re8 and ...Be6 are good moves. {g5}
+
+## Against the Ruy Lopez
+about Push the bishop back, castle, and hold e5.
+> e4 e5 Nf3 Nc6
+Bb5 | White presses on the defender of e5. {b5c6}
+a6 | You ask the bishop to decide. {a6b5}
+Ba4 | It keeps the pressure.
+Nf6 | You develop and attack e4. {f6e4}
+O-O | White castles.
+Be7 | You close the e-file before it matters and get ready to castle.
+Re1 | White protects e4, so e5 is now really threatened.
+b5 | You chase the bishop and end the pressure on c6. {b5a4}
+Bb3 | It goes to a good diagonal.
+d6 | You make e5 solid. {d6e5}
+c3 | White prepares d4.
+O-O | You are ready for the middlegame. The usual plan is ...Na5 and ...c5 to gain space. {c6a5}
+
+## Against the King's Gambit
+about Take the pawn, then give it back to develop quickly.
+> e4 e5
+f4 | White offers a pawn to open the f-file.
+exf4 | You accept.
+Nf3 | White stops ...Qh4+. {f3h4}
+d5 | You open lines for your pieces instead of clinging to the pawn. {d5e4}
+exd5 | White takes.
+Nf6 | You develop and attack d5. {f6d5}
+Bc4 | White holds on to the pawn. {c4d5}
+Nxd5 | You take it back.
+O-O | White castles.
+Be7 | You prepare to castle, and still have the pawn on f4.

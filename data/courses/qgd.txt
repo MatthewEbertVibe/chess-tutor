@@ -1,0 +1,63 @@
+# Queen's Gambit Declined
+key qgd
+side black
+shelf d4
+level Best first defence
+about Hold the centre with pawns on d5 and e6, get castled, and then free your game with ...c5. One of the most reliable openings there is.
+plan Develop with ...Nf6, ...Be7 and castling before anything else.
+plan Free yourself with ...c5 at the right moment.
+plan Solve the c8 bishop with ...b6 and ...Bb7, or open its diagonal after a trade on d5.
+watch Don't play ...Nc6 in front of your c-pawn. You need that pawn for ...c5.
+
+## The main line
+about White pins your knight. Break the pin, castle and trade.
+d4 | White takes the centre.
+d5 | You stop e4. {d5e4}
+c4 | White attacks d5 from the side. {c4d5}
+e6 | You support d5 with a pawn and keep your share of the centre. {e6d5}
+Nc3 | White adds pressure. {c3d5}
+Nf6 | You add a defender. {f6d5}
+Bg5 | White pins that defender. {g5f6}
+Be7 | You break the pin.
+e3 | White opens the way for the other bishop.
+O-O | Your king is safe.
+Nf3 | White develops.
+h6 | You ask the bishop to choose while it costs you nothing. {h6g5}
+Bh4 | It keeps the pressure.
+b6 | You prepare a home on b7 for the problem bishop. {c8b7}
+cxd5 | White trades to shut that diagonal.
+Nxd5 | You take back with the knight to trade pieces and ease your position.
+Bxe7 | White trades bishops.
+Qxe7 | You take back. Next come ...Bb7 and ...c5, and your game is easy. {c7c5}
+
+## Against the exchange
+about White fixes the pawns. Your c8 bishop is free again.
+> d4 d5 c4 e6 Nc3 Nf6
+cxd5 | White settles the centre.
+exd5 | You take back and open the c8 bishop's diagonal.
+Bg5 | White pins the knight. {g5f6}
+c6 | You make d5 rock solid. {c6d5}
+e3 | White develops.
+Be7 | You break the pin.
+Bd3 | White looks at h7. {d3h7}
+Nbd7 | You support f6.
+Qc2 | White adds the queen. {c2h7}
+O-O | You castle.
+Nf3 | White develops the last knight.
+Re8 | You free f8 for the knight, which will guard h7. {d7f8}
+
+## Against the London System
+about Attack d4 early with ...c5 and develop freely.
+> d4 d5
+Bf4 | White brings the bishop out first.
+Nf6 | You develop.
+e3 | White supports d4.
+c5 | You attack the centre before White is set up. {c5d4}
+c3 | White supports it again.
+Nc6 | Here the knight belongs on c6, because the c-pawn has already moved. {c6d4}
+Nf3 | White develops.
+e6 | You open your other bishop.
+Nbd2 | White completes the setup.
+Bd6 | You offer to trade White's best bishop. {d6f4}
+Bg3 | White keeps the tension.
+O-O | You are castled and equal. Later, ...b6 and ...Bb7 finish your development.

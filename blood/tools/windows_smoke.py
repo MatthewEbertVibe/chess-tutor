@@ -74,6 +74,18 @@ def click(x, y, wait=0.6):
     time.sleep(wait)
 
 
+def drag(x, y, to_x, to_y, step=0.03):
+    ox, oy = origin()
+    user32.SetCursorPos(ox + x, oy + y)
+    time.sleep(0.1)
+    user32.mouse_event(2, 0, 0, 0, 0)
+    for i in range(1, 11):
+        time.sleep(step)
+        user32.SetCursorPos(ox + x + (to_x - x) * i // 10, oy + y + (to_y - y) * i // 10)
+    user32.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(0.6)
+
+
 def type_text(text):
     for ch in text:
         user32.keybd_event(user32.VkKeyScanW(ord(ch)) & 0xFF, 0, 0, 0)
@@ -102,6 +114,15 @@ user32.SetForegroundWindow(hwnd)
 time.sleep(3)
 shot("1-start")
 
+# Only the Rust app has a 3D board: turn it, then go back to the flat one. The runner has no graphics
+# card, so each picture of it takes seconds to draw.
+if folder == "chess-tutor-rust":
+    click(570, 760, 8)
+    drag(370, 400, 470, 380, 1)
+    time.sleep(10)
+    shot("1b-3d-board")
+    click(570, 760, 4)
+
 # Fetch Stockfish through the app itself. The button moves down when there is a note above it.
 tab(3)
 shot("2-setup")
@@ -126,8 +147,23 @@ time.sleep(6)
 shot("4-play")
 
 tab(1)
-click(900, 190, 1.5)
-shot("5-opening")
+if "rust" in folder:
+    shot("5-openings")
+    click(950, 270, 1.5)
+    shot("5-course")
+    click(950, 420, 1.5)
+    click(756, 268)
+    shot("5-lesson")
+    click(765, 86, 1)
+    click(765, 86, 1)
+    click(1128, 142, 1.5)
+    shot("5-map")
+    click(570, 760, 10)
+    shot("5-map-3d")
+    click(570, 760, 4)
+else:
+    click(900, 190, 1.5)
+    shot("5-opening")
 
 # chess.com may turn a data centre away, so this step only shows what happened.
 tab(2)
@@ -137,6 +173,14 @@ click(1151, 87, 20)
 shot("6-chess-com")
 click(900, 230, 25)
 shot("7-review")
+# Only the Rust app has a page of moves; its graph opens the move that is clicked.
+click(920, 89)
+click(1000, 200, 4)
+shot("7-review-moves")
+if "rust" in folder:
+    click(570, 760, 10)
+    shot("7-review-3d")
+    click(570, 760, 4)
 click(1122, 710, 25)
 shot("8-claude")
 

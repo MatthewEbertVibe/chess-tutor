@@ -16,24 +16,6 @@ const VOLUMES: [&str; 5] = [
     include_str!("../../data/openings/e.tsv"),
 ];
 
-/// Well-known openings to start from, by exact name.
-const STARTERS: [&str; 14] = [
-    "Italian Game",
-    "Ruy Lopez",
-    "Scotch Game",
-    "Vienna Game",
-    "King's Gambit",
-    "Sicilian Defense",
-    "French Defense",
-    "Caro-Kann Defense",
-    "Scandinavian Defense",
-    "Queen's Gambit",
-    "Queen's Gambit Declined",
-    "Slav Defense",
-    "King's Indian Defense",
-    "English Opening",
-];
-
 pub struct Opening {
     pub eco: &'static str,
     pub name: &'static str,
@@ -144,14 +126,6 @@ impl Book {
         hits.truncate(limit);
         hits
     }
-
-    pub fn starters(&self) -> Vec<usize> {
-        let shortest = |name: &&str| {
-            let named = (0..self.openings.len()).filter(|&i| self.openings[i].name == *name);
-            named.min_by_key(|&i| self.openings[i].pgn.len())
-        };
-        STARTERS.iter().filter_map(shortest).collect()
-    }
 }
 
 #[cfg(test)]
@@ -182,10 +156,9 @@ mod tests {
     #[test]
     fn openings_can_be_found_and_practised() {
         let book = Book::load();
-        assert_eq!(book.starters().len(), STARTERS.len());
         let hits = book.search("najdorf english", 5);
         assert!(!hits.is_empty() && hits.iter().all(|&i| book.openings[i].name.contains("English Attack")));
-        let line = book.study_line(book.starters()[0], 14);
+        let line = book.study_line(book.search("Italian Game", 1)[0], 14);
         assert_eq!(line.text(0, 5), "1. e4 e5 2. Nf3 Nc6 3. Bc4");
         assert!(line.plies.len() > 6);
     }

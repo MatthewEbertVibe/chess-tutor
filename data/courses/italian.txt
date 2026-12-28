@@ -1,0 +1,67 @@
+# Italian Game
+key italian
+side white
+shelf white
+level Best first opening
+about Bring out a knight and a bishop, aim at f7, castle, and only then open the centre. Every move follows the basic rules of good opening play.
+plan Castle early, then play c3 and d4 to take over the centre.
+plan Keep the bishop on the long diagonal to f7, Black's weakest square.
+plan In quiet positions, walk the b1 knight to f1 and g3, close to Black's king.
+watch Don't attack with only two pieces. Finish developing first unless you have spotted a real tactic.
+
+## The quiet main line
+about Safe, slow and good at every level. Learn this one first.
+e4 | Your pawn takes space in the centre and opens the way for the queen and the light-squared bishop. {d5 f5}
+e5 | Black does the same, and stops your pawn from walking further.
+Nf3 | The knight comes out and attacks the e5 pawn at once. {f3e5}
+Nc6 | Black develops a knight and defends the pawn. {c6e5}
+Bc4 | The bishop takes aim at f7, a pawn that only the king protects. {c4f7}
+Bc5 | Black copies the idea and points at f2. {c5f2}
+c3 | A small move with a big plan: it prepares d4, so that you can recapture with a pawn. {c3d4}
+Nf6 | Black develops and attacks your e4 pawn. {f6e4}
+d3 | You defend e4 and open a path for the other bishop. The push to d4 can wait. {d3e4}
+d6 | Black does the same and supports e5.
+O-O | Your king is safe, and the rook is ready to help in the centre.
+O-O | Black gets the king to safety too.
+Re1 | The rook backs up the e4 pawn, so the d-pawn is free to advance later. {e1e4}
+a6 | Black makes a hiding place on a7 for the bishop. {c5a7}
+Bb3 | You step back before ...Na5 or ...b5 can chase the bishop, and still look at f7. Next come Nbd2, Nf1 and Ng3. {b3f7}
+
+## Open the centre at once
+about The same first moves, then an immediate d4. Expect a faster, more open game.
+> e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6
+d4 | You push straight away and hit both the pawn and the bishop. {d4e5 d4c5}
+exd4 | Black has to take, because two pieces of theirs were under fire.
+cxd4 | Now you have two pawns side by side in the centre, and Black's bishop must move. {d4c5 e4 d4}
+Bb4+ | Black moves the bishop with check so as not to lose time.
+Bd2 | You block the check and offer a trade of bishops.
+Bxd2+ | Black trades to avoid falling behind.
+Nbxd2 | Taking back with this knight develops it and protects e4. {d2e4}
+d5 | The key reply: Black must break up your centre before it rolls forward. {d5e4 d5c4}
+exd5 | You take, and leave Black with a knight in the middle to look after.
+Nxd5 | The knight blocks your d-pawn.
+Qb3 | The queen and the bishop both press on d5. Castle next, and put the rooks on the open files. {b3d5 c4d5}
+
+## Jump at f7
+about When Black plays 3...Nf6, the knight can go to g5 and attack f7 a second time.
+> e4 e5 Nf3 Nc6 Bc4
+Nf6 | Black attacks e4 instead of bringing out the bishop, which leaves g5 unguarded. {f6e4}
+Ng5 | The knight and the bishop now both hit f7. {g5f7 c4f7}
+d5 | The only good way to block the bishop.
+exd5 | You win a pawn, and Black has to choose how to answer.
+Na5 | The best reply: the knight leaves c6 and bothers your bishop. {a5c4}
+Bb5+ | A check wins time to save the bishop.
+c6 | Black blocks with a pawn, happy to stay a pawn down for quick development.
+dxc6 | You accept. The bishop is protected by nothing yet, so stay alert.
+bxc6 | Black takes back and attacks the bishop. {c6b5}
+Bd3 | It looks odd, but the bishop covers e4 and gives your g5 knight a way back. You are a pawn up; now develop and castle. {g5e4}
+
+## Trap: the Fried Liver
+about What to do when Black takes back on d5 with the knight, which is the natural mistake.
+> e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5
+Nxd5 | The natural move, and a mistake: the knight on d5 is about to be pinned.
+Nxf7 | You give up a knight to drag the king into the open. {f7d8 f7h8}
+Kxf7 | Black has to take, because the queen and a rook were both attacked.
+Qf3+ | Check, and a second attacker on d5. {f3f7 f3d5}
+Ke6 | The king must step forward to hold on to the knight.
+Nc3 | A third piece attacks the pinned knight. Black is a piece up, but the king is stuck in the middle and you have a strong attack. {c3d5 c4d5 f3d5}
