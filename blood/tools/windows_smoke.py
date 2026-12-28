@@ -1,6 +1,8 @@
 """Opens the Windows app and uses it the way a person would, saving a screenshot of each step.
 
-    python windows_smoke.py ChessTutor.exe shots
+    python windows_smoke.py ChessTutor.exe shots [settings folder]
+
+The Blood and Rust apps are laid out alike, so this drives either one.
 """
 
 import ctypes
@@ -18,7 +20,8 @@ user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
 exe, shots = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2])
 shots.mkdir(exist_ok=True)
-settings = pathlib.Path(os.environ["APPDATA"]) / "chess-tutor" / "settings.json"
+folder = sys.argv[3] if len(sys.argv) > 3 else "chess-tutor"
+settings = pathlib.Path(os.environ["APPDATA"]) / folder / "settings.json"
 
 
 def screen_size(width, height):
