@@ -1,0 +1,146 @@
+/// The opening book: every position on every named line, indexed by position so transpositions are
+/// recognised.
+namespace tutor.book
+
+pub struct Opening {
+    pub eco: str
+    pub name: str
+    pub pgn: str
+}
+
+pub struct BookMove {
+    pub move_: tutor.chess.Move
+    pub san: str
+    /// How many named lines pass through this move: a rough measure of how main it is.
+    pub weight: u64
+}
+
+pub struct Book {
+    pub openings: Vec<Opening> = []
+    priv next: Map<str, Vec<BookMove>> = Map.new()
+    /// Position key to the opening it is named after.
+    priv named: Map<str, u64> = Map.new()
+}
+
+pub fn Book.load() -> Book {
+    let b = Book {}
+    for volume in tutor.data.OPENINGS {
+        for line in volume.lines() {
+            let cols = line.split("\t")
+            if cols.len() < 3 || cols[0] == "eco" { continue }
+            b.add(Opening { eco: cols[0].clone(), name: cols[1].clone(), pgn: cols[2].trim() })
+        }
+    }
+    b
+}
+
+pub fn Book.add(mut b: Book, move op: Opening) {
+    let p = tutor.chess.Position.start()
+    for word in op.pgn.split(" ") {
+        if word.is_empty() || word.ends_with(".") { continue }
+        let .Some(m) = p.from_san(word) else { return }
+        note(mut b, p.key(), m, word)
+        p = p.play(m)
+    }
+    let id = b.openings.len()
+    let key = p.key()
+    // Several lines can reach one position; the shortest gives it its plainest name.
+    let better = match b.named.lookup(key) {
+        .Some(old) => op.pgn.len() < b.openings[old].pgn.len()
+        .None => true
+    }
+    if better { b.named.insert(move key, id) }
+    b.openings.push(move op)
+}
+
+priv fn note(mut b: Book, move key: str, m: tutor.chess.Move, san: str) {
+    let moves = b.next.remove(key) ?? []
+    let known = false
+    for x in mut moves { if x.move_ == m { x.weight += 1; known = true } }
+    if !known { moves.push(BookMove { move_: m, san: san.clone(), weight: 1 }) }
+    b.next.insert(move key, move moves)
+}
+
+/// Book moves from a position, main line first.
+pub fn Book.moves(b: Book, p: tutor.chess.Position) -> Vec<BookMove> {
+    let out = b.next.lookup(p.key()) ?? []
+    out.sort_by { x, y => y.weight.cmp(x.weight) }
+    out
+}
+
+pub fn Book.name_of(b: Book, p: tutor.chess.Position) -> Option<u64> { b.named.lookup(p.key()) }
+
+/// The deepest named opening a game has reached by its cursor.
+pub fn Book.opening_of(b: Book, g: tutor.chess.Game) -> Option<u64> {
+    let n = g.at
+    loop {
+        if b.name_of(g.position_at(n)) is .Some(id) { return .Some(id) }
+        if n == 0 { return .None }
+        n -= 1
+    }
+}
+
+/// Whether the move at `index` is a book move.
+pub fn Book.has_move(b: Book, g: tutor.chess.Game, index: u64) -> bool {
+    let m = g.plies[index].move_
+    for x in b.moves(g.position_at(index)) { if x.move_ == m { return true } }
+    false
+}
+
+/// `openings[id]` as a playable line with its cursor at the start.
+pub fn Book.line(b: Book, id: u64) -> tutor.chess.Game {
+    let g = try { tutor.chess.Game.from_pgn(b.openings[id].pgn)? } catch {
+        tutor.chess.BadPgn { .. } => tutor.chess.Game.new()
+        tutor.chess.BadFen { .. } => tutor.chess.Game.new()
+    }
+    g
+}
+
+/// Openings whose name or ECO code contains every word of `query`, shortest names first.
+pub fn Book.search(b: Book, query: str, limit: u64) -> Vec<u64> {
+    let words = [std.text.ascii_lower_str(w) for w in query.trim().split(" ") if !w.is_empty()]
+    let hits: Vec<u64> = []
+    for i in 0..b.openings.len() {
+        let hay = std.text.ascii_lower_str("${b.openings[i].eco} ${b.openings[i].name}")
+        let all = true
+        for w in words { if !hay.contains(w) { all = false; break } }
+        if all { hits.push(i) }
+    }
+    hits.sort_by { x, y => b.openings[x].name.len().cmp(b.openings[y].name.len()) }
+    hits.truncate(limit)
+    hits
+}
+
+/// Well-known openings to start from, by exact name.
+pub const STARTERS: [str; 14] = [
+    "Italian Game", "Ruy Lopez", "Scotch Game", "Vienna Game", "King's Gambit",
+    "Sicilian Defense", "French Defense", "Caro-Kann Defense", "Scandinavian Defense",
+    "Queen's Gambit", "Queen's Gambit Declined", "Slav Defense", "King's Indian Defense", "English Opening",
+]
+
+pub fn Book.starters(b: Book) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for name in STARTERS {
+        let best: Option<u64> = .None
+        for i in 0..b.openings.len() {
+            if b.openings[i].name != name { continue }
+            let better = match best { .Some(j) => b.openings[i].pgn.len() < b.openings[j].pgn.len(), .None => true }
+            if better { best = .Some(i) }
+        }
+        if best is .Some(i) { out.push(i) }
+    }
+    out
+}
+
+/// The line to practise from an opening: its own moves, then the book's main line up to `max` plies.
+pub fn Book.study_line(b: Book, id: u64, max: u64) -> tutor.chess.Game {
+    let g = b.line(id)
+    g.at = g.plies.len()
+    while g.at < max {
+        let ms = b.moves(g.current())
+        if ms.is_empty() { break }
+        g.push(ms[0].move_)
+    }
+    g.at = 0
+    g
+}

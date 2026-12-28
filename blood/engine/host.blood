@@ -1,0 +1,260 @@
+/// Runs one UCI engine on its own thread. The app sends jobs and reads news; a newer or more urgent
+/// job stops the search in hand, and a game review picks up again afterwards.
+namespace tutor.engine
+
+pub enum Job {
+    /// Start this program, replacing any engine already running.
+    Connect { path: str }
+    /// Follow one position, reporting each depth. An empty `fen` stops following.
+    Live { seq: u64, fen: str, depth: u64, lines: u64 }
+    /// Choose a move for a playing strength.
+    Reply { seq: u64, fen: str, depth: u64, lines: u64 }
+    /// Analyse every position of a game. An empty list stops the review.
+    Review { seq: u64, fens: Vec<str>, depth: u64 }
+    Quit
+}
+
+pub enum News {
+    Ready { name: str, path: str }
+    Failed { why: str }
+    Live { seq: u64, found: Analysis }
+    Reply { seq: u64, found: Analysis }
+    Reviewed { seq: u64, index: u64, found: Analysis }
+}
+
+priv const TICK: u64 = 15_000_000
+priv const HANDSHAKE_NS: u64 = 10_000_000_000
+
+priv enum Next { Quit, Open(str), Wait }
+
+@derive(Copy, Eq)
+priv enum Search { Idle, Live, Reply, Review }
+
+priv struct Ask { seq: u64, fen: str, depth: u64, lines: u64 }
+
+priv struct Desk {
+    live: Option<Ask> = .None
+    reply: Option<Ask> = .None
+    review_seq: u64 = 0
+    review: Vec<str> = []
+    review_at: u64 = 0
+    review_depth: u64 = 12
+    now: Search = .Idle
+    now_seq: u64 = 0
+    /// The search in hand was told to stop, so its result is not wanted.
+    dropped: bool = false
+    found: Analysis = Analysis {}
+    want_lines: u64 = 1
+    multipv: u64 = 0
+}
+
+/// Serves jobs until `Quit`.
+pub fn serve(jobs: std.sync.Channel<Job>, news: std.sync.Channel<News>) needs { std.sys.Process, std.tasks.Tasks } {
+    let desk = Desk {}
+    let next: Next = .Wait
+    loop {
+        match next {
+            .Quit => return
+            .Open(path) => next = attend(path, mut desk, jobs, news)
+            .Wait => match move jobs.recv_timeout(200_000_000).ok() {
+                .Some(job) => next = desk.take(move job)
+                .None => ()
+            }
+        }
+    }
+}
+
+priv fn Desk.take(mut d: Desk, move job: Job) -> Next {
+    match move job {
+        .Quit => return .Quit
+        .Connect { path } => return .Open(path)
+        .Live { seq, fen, depth, lines } => {
+            d.live = if fen.is_empty() { .None } else { .Some(Ask { seq, fen, depth, lines }) }
+            if d.now == .Live { d.dropped = true }
+        }
+        .Reply { seq, fen, depth, lines } => {
+            d.reply = if fen.is_empty() { .None } else { .Some(Ask { seq, fen, depth, lines }) }
+            if d.now == .Reply { d.dropped = true }
+        }
+        .Review { seq, fens, depth } => {
+            d.review_seq = seq
+            d.review = fens
+            d.review_at = 0
+            d.review_depth = depth
+            if d.now == .Review { d.dropped = true }
+        }
+    }
+    .Wait
+}
+
+/// Whether something more urgent than the search in hand is waiting.
+priv fn Desk.outranked(d: Desk) -> bool {
+    match d.now {
+        .Idle | .Reply => false
+        .Live => d.reply.is_some()
+        .Review => d.reply.is_some() || d.live.is_some()
+    }
+}
+
+/// Runs one engine until it is replaced, dies or the app quits.
+priv fn attend(path: str, mut d: Desk, jobs: std.sync.Channel<Job>, news: std.sync.Channel<News>) -> Next needs { std.sys.Process, std.tasks.Tasks } {
+    d.now = .Idle
+    d.dropped = false
+    d.multipv = 0
+    let opts = std.sys.SpawnOptions.piped()
+    opts.stderr = .Null
+    let child = try { std.sys.spawn_io(std.sys.command(path), opts)? } catch {
+        std.sys.IoError { kind, .. } => {
+            tell(news, .Failed { why: "Could not start $path ($kind)." })
+            return .Wait
+        }
+    }
+    let next = try { talk(mut child, path, mut d, jobs, news)? } catch {
+        std.sys.IoError { kind, .. } => {
+            tell(news, .Failed { why: "The engine stopped ($kind)." })
+            Next.Wait
+        }
+    }
+    child.abort()
+    d.now = .Idle
+    next
+}
+
+priv fn tell(news: std.sync.Channel<News>, move item: News) { let _ = news.send(move item) }
+
+priv fn say(mut c: std.sys.IoChild, line: str) fails { std.sys.IoError } { c.write_all("$line\n")? }
+
+/// Output split into lines; `rest` holds an unfinished one.
+priv struct Reader { rest: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+/// Whole lines that arrive within `wait_ns`; fails when the engine has closed its output.
+priv fn Reader.lines(mut r: Reader, mut c: std.sys.IoChild, wait_ns: u64) -> Vec<str> fails { std.sys.IoError } {
+    let n = try { c.read_stdout_within(mut r.rest, wait_ns)? } catch {
+        std.sys.IoError { kind, .. } if kind == .TimedOut => return []
+        _ => ?
+    }
+    if n == 0 { fail std.sys.IoError { kind: .BrokenPipe, path: "" } }
+    let out: Vec<str> = []
+    let text = r.rest.view_of()
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if text[i] == '\n' {
+            out.push(std.text.from_utf8_lossy(text[from..i]).trim())
+            from = i + 1
+        }
+    }
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(r.rest.view_of()[from..r.rest.len()])
+    r.rest = rest
+    out
+}
+
+priv fn talk(
+    mut c: std.sys.IoChild, path: str, mut d: Desk, jobs: std.sync.Channel<Job>, news: std.sync.Channel<News>,
+) -> Next needs { std.tasks.Tasks } fails { std.sys.IoError } {
+    let r = Reader {}
+    let name = "UCI engine"
+    say(mut c, "uci")?
+    let waited: u64 = 0
+    let greeted = false
+    while !greeted {
+        if waited > HANDSHAKE_NS {
+            tell(news, .Failed { why: "$path did not answer as a UCI chess engine." })
+            return .Wait
+        }
+        for line in r.lines(mut c, 100_000_000)? {
+            if line.starts_with("id name ") { name = line[8..].clone() }
+            if line == "uciok" { greeted = true }
+        }
+        waited += 100_000_000
+    }
+    let threads = std.num.clamp(std.tasks.Tasks.width(), 2, 5) - 1
+    say(mut c, "setoption name Threads value $threads")?
+    say(mut c, "setoption name Hash value 64")?
+    say(mut c, "ucinewgame")?
+    tell(news, .Ready { name, path: path.clone() })
+
+    let stopping = false
+    loop {
+        // With nothing to search, sleep on the job queue instead of the engine.
+        if d.now == .Idle && !start_next(mut d, mut c)? {
+            match move jobs.recv_timeout(200_000_000).ok() {
+                .Some(job) => match move d.take(move job) { .Wait => (), other => return other }
+                .None => ()
+            }
+            continue
+        }
+        loop {
+            match move jobs.try_recv().ok() {
+                .Some(job) => match move d.take(move job) { .Wait => (), other => return other }
+                .None => break
+            }
+        }
+        if !stopping && (d.dropped || d.outranked()) {
+            d.dropped = true
+            stopping = true
+            say(mut c, "stop")?
+        }
+        for line in r.lines(mut c, TICK)? {
+            if line.starts_with("bestmove") {
+                finish(mut d, news)
+                stopping = false
+            } else if read_info(line) is .Some(info) {
+                let last = info.rank == d.want_lines
+                d.found.add(info)
+                if last && d.now == .Live && !d.dropped && d.found.depth >= 6 {
+                    tell(news, .Live { seq: d.now_seq, found: d.found.clone() })
+                }
+            }
+        }
+    }
+}
+
+/// Starts the most urgent search waiting, if any.
+priv fn start_next(mut d: Desk, mut c: std.sys.IoChild) -> bool fails { std.sys.IoError } {
+    let job: Ask = if d.reply is .Some(p) {
+        d.now = .Reply
+        p.clone()
+    } else if d.live is .Some(p) {
+        d.now = .Live
+        p.clone()
+    } else if d.review_at < d.review.len() {
+        d.now = .Review
+        Ask { seq: d.review_seq, fen: d.review[d.review_at].clone(), depth: d.review_depth, lines: 1 }
+    } else {
+        return false
+    }
+    match d.now {
+        .Reply => d.reply = .None
+        .Live => d.live = .None
+        _ => ()
+    }
+    d.now_seq = job.seq
+    d.want_lines = job.lines
+    d.dropped = false
+    d.found = Analysis {}
+    if d.multipv != job.lines {
+        d.multipv = job.lines
+        say(mut c, "setoption name MultiPV value ${job.lines}")?
+    }
+    say(mut c, "position fen ${job.fen}")?
+    say(mut c, "go depth ${job.depth}")?
+    true
+}
+
+priv fn finish(mut d: Desk, news: std.sync.Channel<News>) {
+    if !d.dropped {
+        let found = d.found.clone()
+        match d.now {
+            .Live => tell(news, .Live { seq: d.now_seq, found })
+            .Reply => tell(news, .Reply { seq: d.now_seq, found })
+            .Review => {
+                tell(news, .Reviewed { seq: d.now_seq, index: d.review_at, found })
+                d.review_at += 1
+            }
+            .Idle => ()
+        }
+    }
+    d.now = .Idle
+    d.dropped = false
+}

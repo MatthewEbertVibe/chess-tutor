@@ -1,0 +1,61 @@
+/// What Claude is told. Every chess fact comes from the rules, the opening book or Stockfish, so
+/// Claude explains instead of calculating.
+namespace tutor.coach
+
+pub const SYSTEM: str = "You are a friendly chess coach sitting beside a student in a desktop app. The message gives facts checked by a chess engine and an opening book. Treat them as the truth and never invent evaluations, moves or lines that they do not support. Explain ideas in plain words: threats, piece safety, king safety, development, pawn structure and plans. Name squares and moves in standard notation. Be concrete about this position. Write two to four short sentences of plain text with no headings, lists or markdown, unless the student asks for more. Never use any tools."
+
+/// The position facts behind one explanation.
+pub struct Facts {
+    pub game: tutor.chess.Game
+    /// The side the student plays, or `.None` when they are looking at both.
+    pub student_black: Option<bool>
+    pub opening: str = ""
+    pub book_moves: str = ""
+    /// Analysis of the position on the board.
+    pub now: Option<tutor.engine.Analysis> = .None
+    /// Analysis of the position before the last move.
+    pub before: Option<tutor.engine.Analysis> = .None
+    pub verdict: Option<Verdict> = .None
+}
+
+pub fn Facts.text(f: Facts, ask: str) -> str {
+    let g = f.game
+    let p = g.current()
+    let out = "Position (FEN): ${p.fen()}\nSide to move: ${side_name(p.black_to_move)}\n"
+    if f.student_black is .Some(b) { out.push("The student plays ${side_name(b)}.\n") }
+    if !f.opening.is_empty() { out.push("Opening: ${f.opening}\n") }
+    if !f.book_moves.is_empty() { out.push("Book moves here: ${f.book_moves}\n") }
+    if g.at > 0 {
+        let from = if g.at > 16 { g.at - 16 } else { 0 }
+        out.push("Moves so far${if from > 0 { " (last 16)" } else { "" }}: ${g.text(from, g.at)}\n")
+        let last = g.at - 1
+        let was = g.position_at(last)
+        out.push("Last move: ${g.number(last)} ${g.plies[last].san} by ${side_name(was.black_to_move)}")
+        if f.verdict is .Some(v) {
+            out.push(", graded ${v.grade.label()}")
+            if v.loss >= 1.0 { out.push(", giving away ${(v.loss + 0.5).to_u64()} percentage points of winning chances") }
+            if v.best is .Some(b) && !(v.grade is .Best) { out.push(". The engine preferred ${was.san(b)}") }
+        }
+        out.push(".\n")
+        if f.before is .Some(a) { push_lines(mut out, "Best play before the last move", was, a, 1) }
+    }
+    if f.now is .Some(a) { push_lines(mut out, "Best play from here", p, a, 3) }
+    let loose = hanging(p)
+    if !loose.is_empty() { out.push("Loose pieces: ${std.text.join(loose, "; ")}.\n") }
+    match p.outcome() {
+        .Checkmate => out.push("The game is over by checkmate.\n")
+        .Stalemate => out.push("The game is over by stalemate.\n")
+        _ => ()
+    }
+    out.push("\n$ask")
+    out
+}
+
+priv fn push_lines(mut out: str, title: str, p: tutor.chess.Position, a: tutor.engine.Analysis, max: u64) {
+    if a.lines.is_empty() { return }
+    out.push("$title (Stockfish depth ${a.depth}, scores from White's side):\n")
+    for i in 0..std.num.min(max, a.lines.len()) {
+        let l = a.lines[i]
+        out.push("  ${l.score.text(p.black_to_move)}  ${line_text(p, l.moves, 8)}\n")
+    }
+}

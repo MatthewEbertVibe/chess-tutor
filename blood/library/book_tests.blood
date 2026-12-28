@@ -1,0 +1,29 @@
+namespace tutor.book
+
+test "the whole Lichess table loads and names positions" {
+    let b = Book.load()
+    assert b.openings.len() > 3700
+    let g = tutor.chess.Game.from_pgn("1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6")?
+    g.at = g.plies.len()
+    let id = b.opening_of(g) ?? 0
+    assert b.openings[id].name == "Sicilian Defense: Najdorf Variation"
+    // The same position by another move order.
+    let t = tutor.chess.Game.from_pgn("1. Nf3 c5 2. e4 d6 3. d4 Nf6 4. Nc3 cxd4 5. Nxd4 a6")?
+    t.at = t.plies.len()
+    assert b.opening_of(t) == .Some(id)
+    assert b.starters().len() == STARTERS.len()
+    assert b.moves(tutor.chess.Position.start())[0].san == "e4"
+    for id in b.search("najdorf english", 5) { assert b.openings[id].name.contains("English Attack") }
+    let study = b.study_line(b.starters()[0], 16)
+    assert study.plies.len() > 6 && study.text(0, 5) == "1. e4 e5 2. Nf3 Nc6 3. Bc4"
+}
+
+@target(os: "linux")
+test "the embedded data matches the repository's tables and drawings" {
+    provide { std.sys.SystemFs } {
+        // `blood test` runs from the package folder.
+        if !std.sys.Fs.exists("../data/openings/a.tsv")? { return }
+        assert std.sys.Fs.read_text("data/openings.blood")? == tutor.embed.openings_source("..")?
+        assert std.sys.Fs.read_text("data/pieces.blood")? == tutor.embed.pieces_source("..")?
+    }
+}

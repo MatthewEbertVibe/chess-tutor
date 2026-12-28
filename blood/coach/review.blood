@@ -1,0 +1,124 @@
+/// Judging moves: how good each one was, and which pieces are hanging. Stockfish supplies the
+/// scores; Claude explains them.
+namespace tutor.coach
+
+@derive(Copy, Eq)
+pub enum Grade { Book, Best, Good, Inaccuracy, Mistake, Blunder }
+
+@derive(Copy)
+pub struct Verdict {
+    pub grade: Grade
+    /// Winning chances the move gave away, in percentage points.
+    pub loss: f64
+    pub best: Option<tutor.chess.Move>
+}
+
+pub fn Grade.label(g: Grade) -> str {
+    match g {
+        .Book => "Book"
+        .Best => "Best"
+        .Good => "Good"
+        .Inaccuracy => "Inaccuracy"
+        .Mistake => "Mistake"
+        .Blunder => "Blunder"
+    }
+}
+
+/// The mark written after a move, as in annotated games.
+pub fn Grade.mark(g: Grade) -> str {
+    match g { .Inaccuracy => "?!", .Mistake => "?", .Blunder => "??", _ => "" }
+}
+
+pub fn Grade.is_error(g: Grade) -> bool { g is .Inaccuracy | .Mistake | .Blunder }
+
+/// Winning chances from 0 to 100 for the side a centipawn score belongs to.
+pub fn chances(cp: i64) -> f64 {
+    let x = std.num.clamp(cp, -3000, 3000).to_f64()
+    100.0 / (1.0 + std.f64.exp(-0.00368208 * x))
+}
+
+/// What a position is worth to its side to move. A finished game has no engine line.
+pub fn worth(p: tutor.chess.Position, a: tutor.engine.Analysis) -> i64 {
+    match p.outcome() {
+        .Checkmate => -100_000
+        .Playing => if a.lines.is_empty() { 0 } else { a.lines[0].score.cp() }
+        _ => 0
+    }
+}
+
+/// Grades `m`, played from `p`, given analyses of the positions before and after it.
+pub fn judge(
+    p: tutor.chess.Position, m: tutor.chess.Move, before: tutor.engine.Analysis, after: tutor.engine.Analysis, in_book: bool,
+) -> Verdict {
+    let best: Option<tutor.chess.Move> = .None
+    if !before.lines.is_empty() && !before.lines[0].moves.is_empty() { best = p.from_uci(before.lines[0].moves[0]) }
+    let had = worth(p, before)
+    let kept = 0 - worth(p.play(m), after)
+    let lost_cp = if had > kept { had - kept } else { 0 }
+    let lost = chances(had) - chances(kept)
+    let loss = if lost > 0.0 { lost } else { 0.0 }
+    let same = if best is .Some(b) { b == m } else { false }
+    let grade: Grade = if same || lost_cp <= 5 {
+        .Best
+    } else if loss >= 30.0 {
+        .Blunder
+    } else if loss >= 20.0 {
+        .Mistake
+    } else if loss >= 10.0 {
+        .Inaccuracy
+    } else {
+        .Good
+    }
+    if in_book && !(grade is .Mistake | .Blunder) { grade = .Book }
+    Verdict { grade, loss: if same { 0.0 } else { loss }, best }
+}
+
+/// One move's accuracy from 0 to 100, by Lichess's published curve.
+pub fn accuracy(loss: f64) -> f64 {
+    std.num.clamp(103.1668 * std.f64.exp(-0.04354 * loss) - 3.1669, 0.0, 100.0)
+}
+
+priv fn value(kind: u8) -> u64 {
+    match kind { 1 => 1, 2 | 3 => 3, 4 => 5, 5 => 9, _ => 100 }
+}
+
+pub fn kind_name(kind: u8) -> str {
+    match kind { 1 => "pawn", 2 => "knight", 3 => "bishop", 4 => "rook", 5 => "queen", _ => "king" }
+}
+
+pub fn side_name(black: bool) -> str { if black { "Black" } else { "White" } }
+
+/// Pieces that are attacked while undefended, or attacked by something cheaper. A static check that
+/// ignores pins and tactics.
+pub fn hanging(p: tutor.chess.Position) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..64u64 {
+        let piece = p.cells[i]
+        let kind = tutor.chess.kind_of(piece)
+        if kind == tutor.chess.EMPTY || kind == tutor.chess.KING { continue }
+        let sq = i.to_u8()
+        let black = tutor.chess.is_black(piece)
+        let foes = p.attackers(sq, !black)
+        if foes.is_empty() { continue }
+        let cheapest: u64 = 100
+        for s in foes { cheapest = std.num.min(cheapest, value(tutor.chess.kind_of(p.at(s)))) }
+        let who = "${side_name(black)} ${kind_name(kind)} on ${tutor.chess.square_name(sq)}"
+        if p.attackers(sq, black).is_empty() {
+            out.push("$who is attacked and undefended")
+        } else if cheapest < value(kind) {
+            out.push("$who is attacked by a cheaper piece")
+        }
+    }
+    out
+}
+
+/// An engine line as numbered SAN, at most `max` moves long.
+pub fn line_text(p: tutor.chess.Position, moves: Vec<str>, max: u64) -> str {
+    let g = tutor.chess.Game { start: p }
+    for u in moves {
+        if g.at >= max { break }
+        let .Some(m) = g.current().from_uci(u) else { break }
+        g.push(m)
+    }
+    g.text(0, g.at)
+}

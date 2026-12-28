@@ -1,0 +1,258 @@
+/// Move notation: UCI (`e2e4`), SAN (`Nf3`) and PGN games.
+namespace tutor.chess
+
+pub fn Move.uci(m: Move) -> str {
+    let s = "${square_name(m.from)}${square_name(m.to)}"
+    if m.promo != EMPTY { s.push(std.text.from_utf8_lossy([piece_letter(m.promo | BLACK)])) }
+    s
+}
+
+/// The legal move a UCI string names.
+pub fn Position.from_uci(p: Position, s: str) -> Option<Move> {
+    if s.len() < 4 { return .None }
+    let from = square_at(s.byte(0), s.byte(1))
+    let to = square_at(s.byte(2), s.byte(3))
+    let promo = if s.len() > 4 && s.byte(4) >= 'a' { kind_from_letter(s.byte(4) - 32) } else { EMPTY }
+    let m = Move { from, to, promo }
+    if p.is_legal(m) { .Some(m) } else { .None }
+}
+
+/// The SAN of a legal move, with `+` or `#`.
+pub fn Position.san(p: Position, m: Move) -> str {
+    let b = std.bytes.Bytes.with_capacity(12)
+    let kind = kind_of(p.at(m.from))
+    let castles = kind == KING && (m.to == m.from + 2 || m.to + 2 == m.from)
+    if castles {
+        b.push_str(if m.to > m.from { "O-O" } else { "O-O-O" })
+    } else {
+        let capture = p.at(m.to) != EMPTY || (kind == PAWN && m.to == p.ep)
+        if kind == PAWN {
+            if capture { b.push_byte('a' + file_of(m.from)) }
+        } else {
+            b.push_byte(piece_letter(kind))
+            let (rival, same_file, same_rank) = rivals(p, m)
+            if rival {
+                if !same_file {
+                    b.push_byte('a' + file_of(m.from))
+                } else if !same_rank {
+                    b.push_byte('1' + rank_of(m.from))
+                } else {
+                    b.push_str(square_name(m.from))
+                }
+            }
+        }
+        if capture { b.push_byte('x') }
+        b.push_str(square_name(m.to))
+        if m.promo != EMPTY {
+            b.push_byte('=')
+            b.push_byte(piece_letter(m.promo))
+        }
+    }
+    let after = p.play(m)
+    if after.in_check() { b.push_byte(if after.legal_moves().is_empty() { '#' } else { '+' }) }
+    b.to_str() ?? ""
+}
+
+/// Whether another piece of the same kind reaches the same square, and whether one shares the
+/// mover's file or rank.
+priv fn rivals(p: Position, m: Move) -> (bool, bool, bool) {
+    let piece = p.at(m.from)
+    let any = false
+    let same_file = false
+    let same_rank = false
+    for i in 0..64u64 {
+        let sq = i.to_u8()
+        if sq == m.from || p.cells[i] != piece || !p.is_legal(Move { from: sq, to: m.to }) { continue }
+        any = true
+        if file_of(sq) == file_of(m.from) { same_file = true }
+        if rank_of(sq) == rank_of(m.from) { same_rank = true }
+    }
+    (any, same_file, same_rank)
+}
+
+/// The legal move a SAN token names. Accepts missing `x`, `=`, `+` and `#`, and zeros in castling.
+pub fn Position.from_san(p: Position, token: str) -> Option<Move> {
+    let t: Vec<u8> = []
+    for i in 0..token.len() {
+        let c = token.byte(i)
+        if c != 'x' && c != '+' && c != '#' && c != '=' && c != '!' && c != '?' { t.push(c) }
+    }
+    if t.len() < 2 { return .None }
+    if t[0] == 'O' || t[0] == '0' {
+        let home: u8 = if p.black_to_move { 60 } else { 4 }
+        let m = Move { from: home, to: if t.len() >= 5 { home - 2 } else { home + 2 } }
+        return if kind_of(p.at(home)) == KING && p.is_legal(m) { .Some(m) } else { .None }
+    }
+    let kind = PAWN
+    let at: u64 = 0
+    let end = t.len()
+    let lead = kind_from_letter(t[0])
+    if lead > PAWN { kind = lead; at = 1 }
+    let promo = EMPTY
+    let tail = kind_from_letter(t[end - 1])
+    if kind == PAWN && tail > PAWN { promo = tail; end -= 1 }
+    if end < at + 2 { return .None }
+    let to = square_at(t[end - 2], t[end - 1])
+    if to == NO_SQ { return .None }
+    let file: Option<u8> = .None
+    let rank: Option<u8> = .None
+    for i in at..(end - 2) {
+        let c = t[i]
+        if c >= 'a' && c <= 'h' { file = .Some(c - 'a') } else if c >= '1' && c <= '8' { rank = .Some(c - '1') }
+    }
+    let want = if p.black_to_move { kind | BLACK } else { kind }
+    for i in 0..64u64 {
+        let sq = i.to_u8()
+        if p.cells[i] != want { continue }
+        if file is .Some(f) && file_of(sq) != f { continue }
+        if rank is .Some(r) && rank_of(sq) != r { continue }
+        let m = Move { from: sq, to, promo }
+        if p.is_legal(m) { return .Some(m) }
+    }
+    .None
+}
+
+/// One played move and the position it led to.
+pub struct Ply {
+    pub move_: Move
+    pub san: str
+    pub after: Position
+    /// Clock left after the move, from a `[%clk]` comment.
+    pub clock: str = ""
+}
+
+/// A played line with a cursor: `at` plies are on the board.
+pub struct Game {
+    pub start: Position
+    pub plies: Vec<Ply> = []
+    pub at: u64 = 0
+    pub tags: Vec<(str, str)> = []
+}
+
+pub struct BadPgn { pub why: str }
+
+pub fn Game.new() -> Game { Game { start: Position.start() } }
+
+/// The position after `n` plies.
+pub fn Game.position_at(g: Game, n: u64) -> Position {
+    if n == 0 || g.plies.is_empty() { return g.start }
+    g.plies[if n > g.plies.len() { g.plies.len() - 1 } else { n - 1 }].after
+}
+
+pub fn Game.current(g: Game) -> Position { g.position_at(g.at) }
+
+/// Plays a legal move at the cursor, dropping any moves after it.
+pub fn Game.push(mut g: Game, m: Move) {
+    let p = g.current()
+    let san = p.san(m)
+    g.plies.truncate(g.at)
+    g.plies.push(Ply { move_: m, san, after: p.play(m) })
+    g.at += 1
+}
+
+pub fn Game.tag(g: Game, name: str) -> str {
+    for i in 0..g.tags.len() { if g.tags[i].0 == name { return g.tags[i].1.clone() } }
+    ""
+}
+
+/// How the game stands at the cursor, repetition included.
+pub fn Game.outcome(g: Game) -> Outcome {
+    let p = g.current()
+    let o = p.outcome()
+    if !(o is .Playing) { return o }
+    let key = p.key()
+    let seen: u64 = 0
+    for n in 0..=g.at { if g.position_at(n).key() == key { seen += 1 } }
+    if seen >= 3 { .Repetition } else { .Playing }
+}
+
+/// `12.` or `12...` for the ply at `index`.
+pub fn Game.number(g: Game, index: u64) -> str {
+    let p = g.position_at(index)
+    if p.black_to_move { "${p.fullmove}..." } else { "${p.fullmove}." }
+}
+
+/// Moves `from..to` as numbered SAN text.
+pub fn Game.text(g: Game, from: u64, to: u64) -> str {
+    let out = ""
+    let end = std.num.min(to, g.plies.len())
+    for i in from..end {
+        if i > from { out.push(" ") }
+        if i == from || !g.position_at(i).black_to_move { out.push("${g.number(i)} ") }
+        out.push(g.plies[i].san)
+    }
+    out
+}
+
+priv fn is_space(c: u8) -> bool { c == ' ' || c == '\n' || c == '\r' || c == '\t' }
+
+/// Reads the first game of a PGN: tags, mainline moves and clocks. Variations are skipped.
+pub fn Game.from_pgn(pgn: str) -> Game fails { BadPgn, BadFen } {
+    let g = Game.new()
+    let n = pgn.len()
+    let i: u64 = 0
+    let depth: u64 = 0
+    while i < n {
+        let c = pgn.byte(i)
+        if is_space(c) { i += 1; continue }
+        if c == '[' && depth == 0 {
+            // A tag after the moves starts the next game.
+            if !g.plies.is_empty() { break }
+            let q0 = pgn.find_from("\"", i) ?? n
+            let name_end = std.num.min(q0, n)
+            let name: str = pgn[(i + 1)..name_end].trim()
+            let value: Vec<u8> = []
+            i = name_end + 1
+            while i < n && pgn.byte(i) != '"' {
+                if pgn.byte(i) == '\\' && i + 1 < n { i += 1 }
+                value.push(pgn.byte(i))
+                i += 1
+            }
+            i = (pgn.find_from("]", std.num.min(i, n)) ?? n) + 1
+            let text = std.text.from_utf8_lossy(value)
+            if name == "FEN" { g.start = Position.from_fen(text)? }
+            g.tags.push((name, text))
+            continue
+        }
+        if c == '{' {
+            let end = pgn.find_from("}", i) ?? n
+            if depth == 0 { read_clock(mut g, pgn[i..end]) }
+            i = end + 1
+            continue
+        }
+        if c == ';' { i = (pgn.find_from("\n", i) ?? n) + 1; continue }
+        if c == '(' { depth += 1; i += 1; continue }
+        if c == ')' { if depth > 0 { depth -= 1 }; i += 1; continue }
+        let from = i
+        while i < n && !is_space(pgn.byte(i)) && !is_mark(pgn.byte(i)) { i += 1 }
+        if i == from { i += 1; continue }
+        if depth > 0 { continue }
+        let word: str = pgn[from..i].clone()
+        if word == "1-0" || word == "0-1" || word == "1/2-1/2" || word == "*" { break }
+        // `12.e4`, `12...` and `$3` carry a number before the move, or no move at all.
+        let k: u64 = 0
+        if word.byte(0) == '$' { continue }
+        if !word.starts_with("0-0") {
+            while k < word.len() && ((word.byte(k) >= '0' && word.byte(k) <= '9') || word.byte(k) == '.') { k += 1 }
+        }
+        if k >= word.len() { continue }
+        let san: str = word[k..].clone()
+        let .Some(m) = g.current().from_san(san) else {
+            fail BadPgn { why: "move ${g.number(g.at)} $san is not legal" }
+        }
+        g.push(m)
+    }
+    if g.plies.is_empty() { fail BadPgn { why: "no moves found" } }
+    g.at = 0
+    g
+}
+
+priv fn is_mark(c: u8) -> bool { c == '{' || c == '(' || c == ')' || c == ';' }
+
+priv fn read_clock(mut g: Game, comment: str) {
+    if g.plies.is_empty() { return }
+    let at = comment.find("[%clk ") ?? return
+    let end = comment.find_from("]", at) ?? return
+    let last = g.plies.len() - 1
+    g.plies[last].clock = comment[(at + 6)..end].clone()
+}

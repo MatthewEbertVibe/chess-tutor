@@ -1,0 +1,42 @@
+/// Downloads, run one at a time away from the window.
+namespace tutor.errand
+
+pub enum Job {
+    /// List a player's months and load the newest.
+    Player { user: str }
+    Month { url: str }
+    InstallStockfish { data_dir: str }
+    Quit
+}
+
+pub enum News {
+    Months { user: str, urls: Vec<str> }
+    Games { month: str, games: Vec<tutor.chesscom.Entry> }
+    Installed { path: str }
+    Failed { why: str }
+}
+
+pub fn serve(jobs: std.sync.Channel<Job>, news: std.sync.Channel<News>) needs { std.sys.Process, std.sys.Fs } {
+    loop {
+        let .Some(job) = jobs.recv_timeout(500_000_000).ok() else { continue }
+        if job is .Quit { return }
+        try { run(job, news)? } catch {
+            tutor.web.WebFailed { why, .. } => { let _ = news.send(.Failed { why }) }
+        }
+    }
+}
+
+priv fn run(job: Job, news: std.sync.Channel<News>) needs { std.sys.Process, std.sys.Fs } fails { tutor.web.WebFailed } {
+    match job {
+        .Player { user } => {
+            let urls = tutor.chesscom.months(user)?
+            if urls.is_empty() { fail tutor.web.WebFailed { why: "$user has no finished games on chess.com." } }
+            let first = urls[0].clone()
+            let _ = news.send(.Months { user: user.clone(), urls })
+            let _ = news.send(.Games { month: tutor.chesscom.month_name(first), games: tutor.chesscom.games(first)? })
+        }
+        .Month { url } => { let _ = news.send(.Games { month: tutor.chesscom.month_name(url), games: tutor.chesscom.games(url)? }) }
+        .InstallStockfish { data_dir } => { let _ = news.send(.Installed { path: tutor.engine.install(data_dir)? }) }
+        .Quit => ()
+    }
+}
