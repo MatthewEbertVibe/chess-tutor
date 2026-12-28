@@ -78,6 +78,17 @@ def type_text(text):
         time.sleep(0.05)
 
 
+def play(move):
+    """`e2e4`, with White at the bottom."""
+    for file, rank in (move[0:2], move[2:4]):
+        click(42 + 82 * (ord(file) - 97) + 41, 48 + 82 * (8 - int(rank)) + 41, 0.3)
+
+
+def tab(n):
+    click((777, 898, 1019, 1139)[n], 38)
+
+
+settings.unlink(missing_ok=True)
 screen_size(1600, 1200)
 started = time.time()
 app = subprocess.Popen([str(exe)])
@@ -87,4 +98,43 @@ user32.SetWindowPos(hwnd, 0, 40, 40, 0, 0, 1)
 user32.SetForegroundWindow(hwnd)
 time.sleep(3)
 shot("1-start")
+
+# Fetch Stockfish through the app itself. The button moves down when there is a note above it.
+tab(3)
+shot("2-setup")
+click(938, 194)
+click(938, 222)
+for _ in range(240):
+    if settings.exists() and "stockfish" in json.loads(settings.read_text())["engine"]:
+        break
+    time.sleep(1)
+else:
+    shot("3-no-stockfish")
+    sys.exit("Stockfish was not installed")
+print(f"Stockfish installed after {time.time() - started:.0f}s")
+time.sleep(4)
+shot("3-stockfish")
+
+tab(0)
+play("e2e4")
+time.sleep(4)
+play("d1g4")
+time.sleep(6)
+shot("4-play")
+
+tab(1)
+click(900, 190, 1.5)
+shot("5-opening")
+
+# chess.com may turn a data centre away, so this step only shows what happened.
+tab(2)
+click(900, 87)
+type_text("hikaru")
+click(1151, 87, 20)
+shot("6-chess-com")
+click(900, 230, 25)
+shot("7-review")
+click(1122, 710, 25)
+shot("8-claude")
+
 app.terminate()

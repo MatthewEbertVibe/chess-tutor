@@ -295,6 +295,7 @@ pub fn App.may_move(a: App) -> bool { !a.opponents_turn() && a.promoting.is_none
 /// Plays the student's move.
 priv fn App.make(mut a: App, m: tutor.chess.Move) {
     if a.drill is .Some(_) { a.drill_move(m); return }
+    a.stop_reply()
     let g = a.game().to_owned()
     // Stepping onto the move already played keeps the rest of the game.
     if g.at < g.plies.len() && g.plies[g.at].move_ == m { g.at += 1 } else { g.push(m) }
@@ -748,6 +749,8 @@ pub fn App.on_engine(mut a: App, move news: tutor.engine.News) {
         .Reply { seq, found } => {
             if seq != a.reply_seq || !a.thinking { return }
             a.thinking = false
+            // The student may be looking back at an earlier move.
+            a.play.at = a.play.plies.len()
             let roll = a.roll()
             let choice = tutor.engine.pick(found, tutor.engine.level(a.settings.level), roll) ?? ""
             let .Some(m) = a.play.current().from_uci(choice) else { return }

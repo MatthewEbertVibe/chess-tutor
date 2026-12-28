@@ -1,0 +1,169 @@
+namespace tutor.app
+
+priv fn fresh() -> App { App.new(tutor.book.Book.load(), Settings {}) }
+
+/// An app whose engine has just answered, so that the opponent replies.
+priv fn connected() -> App {
+    let a = fresh()
+    a.on_engine(.Ready { name: "Stockfish", path: "x" })
+    a
+}
+
+priv fn sq(name: str) -> u8 { tutor.chess.square_at(name.byte(0), name.byte(1)) }
+
+/// Clicks one square, then another.
+priv fn click(mut a: App, from: str, to: str) {
+    a.on(.Press(sq(from)))
+    a.on(.Drop(sq(from)))
+    a.on(.Press(sq(to)))
+    a.on(.Drop(sq(to)))
+}
+
+priv fn one_line(cp: i64, move_: str) -> tutor.engine.Analysis {
+    tutor.engine.Analysis { depth: 18, lines: [tutor.engine.Line { score: .Cp(cp), moves: [move_.clone()] }] }
+}
+
+test "clicks and drags move pieces, and illegal moves are ignored" {
+    let a = fresh()
+    click(mut a, "e2", "e4")
+    assert a.last_move() == "1. e4"
+    click(mut a, "e7", "e4")
+    assert a.play.plies.len() == 1
+    a.on(.Press(sq("e7")))
+    a.on(.Drag { x: 0.55, y: 0.2 })
+    a.on(.Drag { x: 0.55, y: 0.4 })
+    a.on(.Drop(sq("e5")))
+    assert a.last_move() == "1... e5"
+    a.on(.TakeBack)
+    assert a.play.plies.len() == 1
+}
+
+test "a pawn reaching the last rank waits for a choice of piece" {
+    let a = fresh()
+    a.load_pgn("[FEN \"7k/P7/8/8/8/8/8/K7 w - - 0 1\"]\n\n1. Kb1 Kg7 *")
+    assert a.mode == .Review
+    click(mut a, "a7", "a8")
+    assert a.promoting is .Some(_)
+    assert a.review.at == 0
+    a.on(.Promote(tutor.chess.kind_from_letter(78)))
+    assert a.last_move() == "1. a8=N"
+}
+
+test "the opponent answers from the book, then asks the engine" {
+    let a = connected()
+    click(mut a, "e2", "e4")
+    assert a.play.plies.len() == 2
+    a.on(.NewGame(true))
+    assert a.play.plies.len() == 1 && a.flipped
+}
+
+test "a reply lands on the game it was asked for, and only once" {
+    let a = connected()
+    a.load_pgn("1. e4 *")
+    a.on(.Tab(0))
+    a.play = tutor.chess.Game { start: tutor.chess.Position.from_fen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")? }
+    a.on(.First)
+    click(mut a, "e2", "e4")
+    assert a.thinking
+    let seq = a.reply_seq
+    a.on(.Back)
+    a.on_engine(.Reply { seq, found: one_line(0, "e8e7") })
+    assert a.play.plies.len() == 2 && a.last_move() == "1... Ke7"
+    a.on_engine(.Reply { seq, found: one_line(0, "e8e7") })
+    assert a.play.plies.len() == 2
+}
+
+test "a new game drops the reply to the old one" {
+    let a = connected()
+    a.play = tutor.chess.Game { start: tutor.chess.Position.from_fen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")? }
+    click(mut a, "e2", "e4")
+    let seq = a.reply_seq
+    a.on(.NewGame(false))
+    a.on_engine(.Reply { seq, found: one_line(0, "e7e5") })
+    assert a.play.plies.is_empty()
+}
+
+test "practice accepts the line, and points out other moves" {
+    let a = fresh()
+    let id = a.book.search("Ruy Lopez", 5)[0]
+    a.on(.Tab(1))
+    a.on(.Open(id))
+    a.on(.Drill(false))
+    click(mut a, "a2", "a3")
+    assert a.study.plies.is_empty()
+    assert a.drill_hint() is .None
+    click(mut a, "a2", "a3")
+    assert a.drill_hint() is .Some(_)
+    for _ in 0..20 {
+        if a.drill_done() { break }
+        let .Some(d) = a.drill else { break }
+        let m = d.line.plies[a.study.at].move_
+        click(mut a, tutor.chess.square_name(m.from), tutor.chess.square_name(m.to))
+    }
+    assert a.drill_done()
+    assert match a.drill { .Some(d) => d.slips == 1, .None => false }
+}
+
+test "a blunder is explained once, with its position" {
+    let a = connected()
+    a.coach_route = "a test"
+    click(mut a, "e2", "e4")
+    let start = tutor.chess.Position.start().fen()
+    a.book = tutor.book.Book.load()
+    a.seen.insert(start, one_line(30, "e2e4"))
+    a.on(.NewGame(false))
+    a.orders = []
+    click(mut a, "g2", "g4")
+    let after = a.play.position_at(1).fen()
+    a.seen.insert(after, one_line(900, "d7d5"))
+    let asked: u64 = 0
+    for _ in 0..2 {
+        // Any fresh analysis of the position on the board brings the grades up to date.
+        a.on_engine(.Live { seq: a.live_seq, found: one_line(0, "f1g2") })
+        a.on_coach(.Answer { seq: a.coach_seq, text: "Because." })
+    }
+    for o in a.orders { if o is .Coach(_) { asked += 1 } }
+    assert asked == 1
+    assert a.coach_title == "1. g4" && a.coach_text == "Because."
+    assert a.play.at == a.play.plies.len()
+}
+
+test "settings survive a save, and a damaged level is put right" {
+    let s = Settings { engine: "C:\\sf\\stockfish.exe", user: "ann", level: 99, explain_mistakes: false }
+    let back = std.json.decode<Settings>(std.json.encode(s))?
+    assert back.engine == s.engine && !back.explain_mistakes
+    assert App.new(tutor.book.Book.load(), back).settings.level == tutor.engine.LEVELS
+}
+
+test "bad games and failed downloads say why" {
+    let a = fresh()
+    a.load_pgn("not a game at all")
+    assert !a.review_note.is_empty() && a.mode == .Play
+    a.user.set("nobody")
+    a.on(.Fetch)
+    assert a.fetching
+    a.on_errand(.Failed { why: "No such player." })
+    assert !a.fetching && a.review_note == "No such player."
+}
+
+test "every page draws at the smallest window, and names what it shows" {
+    let a = connected()
+    let shell = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(1024, 960.0, 640.0)
+    for tab in 0..4u64 {
+        a.on(.Tab(tab))
+        w.invalidate()
+        let _ = w.step_with(a, mut shell, ui.OutlineText {}, draw)
+        assert w.slab.v.decl.len() > 20
+    }
+    a.load_pgn("1. f3 e5 2. g4 Qh4# 0-1")
+    w.invalidate()
+    let _ = w.step_with(a, mut shell, ui.OutlineText {}, draw)
+    assert a.game().position_at(4).outcome() == tutor.chess.Outcome.Checkmate
+}
+
+test "days are written as dates" {
+    assert day(0) == "1970-01-01"
+    assert day(951782400) == "2000-02-29"
+    assert day(1798416000) == "2026-12-28"
+}

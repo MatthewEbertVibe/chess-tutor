@@ -1,6 +1,7 @@
 /// The board: squares, pieces, highlights, arrows, and moving pieces by click or by drag.
 namespace tutor.app
 
+@derive(Copy)
 pub struct Arrow { pub move_: tutor.chess.Move, pub color: ui.Color }
 
 /// Column and row on the screen, from the top left, of a square.
@@ -27,7 +28,6 @@ priv fn App.image_of(a: App, piece: u8) -> Option<ui.ImageId> {
 }
 
 pub fn App.draw_board(a: App, mut v: ui.View<Msg>, size: f32) {
-    let c = palette()
     let g = a.game()
     let p = g.current()
     let s = size / 8.0

@@ -60,7 +60,7 @@ priv fn App.draw_player(a: App, mut v: ui.View<Msg>, key: str, black: bool) {
         .Review => {
             let who = g.tag(side)
             let elo = g.tag("${side}Elo")
-            if who.is_empty() { side } else if elo.is_empty() { who } else { "$who ($elo)" }
+            if who.is_empty() || who == "?" { side } else if elo.is_empty() { who } else { "$who ($elo)" }
         }
     }
     // The clock this side was left with after its latest move.
@@ -392,7 +392,12 @@ priv fn App.draw_report(a: App, mut v: ui.View<Msg>) {
         v.row("progress", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             let st = ink(mut v, 12.5, .Plain, c.muted)
             v.text("t", "Analysing ${(a.progress() * 100.0).to_u64()}%", st)
-            ui.kit.progress_bar(mut v, "bar", a.progress(), 0.0, .Dark)
+            let track = v.style(ui.Style { corners: .Circle, bg: .Some(c.line) })
+            let done = v.style(ui.Style { corners: .Circle, bg: .Some(c.accent) })
+            let w = side_width(v.vp()) - 110.0
+            v.stack("bar", ui.Box { w: .Fixed(w), h: .Fixed(6.0), style: track }) { mut v =>
+                v.rect("done", ui.Box { w: .Fixed(w * a.progress()), h: .Fixed(6.0), style: done })
+            }
         }
     }
     a.draw_score(mut v)

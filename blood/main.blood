@@ -78,6 +78,7 @@ priv fn run(
     let text = ui.OutlineText {}
     if app.settings.engine.is_empty() { app.orders.push(.FindEngine) } else { app.on(.Connect) }
     app.refresh()
+    let was_moving = true
     loop {
         let changed = false
         while engine_news.try_recv().ok() is .Some(n) { app.on_engine(n.clone()); changed = true }
@@ -100,7 +101,10 @@ priv fn run(
         }
         if changed { w.invalidate() }
         let kind = w.step_host_with(app, mut sh, tutor.app.draw)
-        let _ = sh.present(mut w, kind, w.wants_frame())
+        // An unchanged window is left alone, so that a resting app costs nothing to show.
+        let moving = w.wants_frame()
+        if !(kind is .Idle) || moving != was_moving || sh.has_pending_submit() { let _ = sh.present(mut w, kind, moving) }
+        was_moving = moving
         let open = sh.poll_inputs_with(30, mut ev.items.slice_mut(0, 32), mut w, mut app, text, tutor.app.draw) { mut s, move msg, move cmds =>
             s.on(msg)
             cmds

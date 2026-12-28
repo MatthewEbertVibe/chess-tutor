@@ -43,13 +43,13 @@ jobs:
           $before = $env:PATH -split ';'
           Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
           $env:PATH -split ';' | Where-Object { $_ -and $before -notcontains $_ } | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
-          foreach ($v in "INCLUDE", "LIB", "LIBPATH", "WindowsSdkDir", "WindowsSDKVersion", "VCToolsInstallDir") {
+          foreach ($v in "INCLUDE", "LIB", "LIBPATH", "WindowsSdkDir", "WindowsSDKVersion", "VCToolsInstallDir", "VCToolsRedistDir") {
             "$v=$([Environment]::GetEnvironmentVariable($v))" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
           }
 
       - name: Restore LLVM
         id: llvm
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: C:\llvm
           key: llvm-${{ env.LLVM_SHA256 }}
@@ -64,6 +64,13 @@ jobs:
           tar.exe -xf $archive --strip-components=1 -C C:\llvm
           if ($LASTEXITCODE -ne 0) { throw "could not unpack LLVM" }
 
+      - name: Save LLVM
+        if: steps.llvm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: C:\llvm
+          key: llvm-${{ env.LLVM_SHA256 }}
+
       - name: Install Blood
         run: |
           $zip = "$env:RUNNER_TEMP\blood.zip"
@@ -77,32 +84,49 @@ jobs:
       - name: Build
         working-directory: blood
         run: |
-          New-Item -ItemType Directory -Force ..\dist | Out-Null
+          $out = New-Item -ItemType Directory -Force ..\dist\ChessTutor
           blood pkg fetch
           if ($LASTEXITCODE -ne 0) { throw "could not fetch the packages" }
-          blood build -o ..\dist\ChessTutor.exe
+          blood build -o "$out\ChessTutor.exe"
           if ($LASTEXITCODE -ne 0) { throw "build failed" }
-          Get-ChildItem ..\dist
-          llvm-objdump -p ..\dist\ChessTutor.exe | Select-String "DLL Name"
+          # The one library Windows itself does not include.
+          Copy-Item (Get-ChildItem "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT\vcruntime140.dll") $out
+          Copy-Item ..\LICENSE $out\LICENSE.txt
+          Copy-Item ..\ui\pieces\LICENSE $out\LICENSE-pieces.txt
+          Get-ChildItem $out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ChessTutor-windows-x64
+          path: dist/ChessTutor
 
       - name: Test
         working-directory: blood
         run: blood test
 
+      - name: TEMPORARY Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
       - name: Use the app on the desktop
-        id: smoke
         run: |
           python -m pip install --quiet pillow
-          python blood/tools/windows_smoke.py dist/ChessTutor.exe shots
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ChessTutor-windows-x64
-          path: dist/ChessTutor.exe
+          python blood/tools/windows_smoke.py dist/ChessTutor/ChessTutor.exe shots
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots
           path: shots
+
+      - name: TEMPORARY print screenshots
+        if: always()
+        shell: python
+        run: |
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(glob.glob("shots/*.png")):
+              b = io.BytesIO(); Image.open(f).convert("RGB").resize((976, 640)).save(b, "JPEG", quality=60)
+              e = base64.b64encode(b.getvalue()).decode()
+              print("SHOT", f)
+              for i in range(0, len(e), 4000): print("B64", e[i:i+4000])
+              print("END")

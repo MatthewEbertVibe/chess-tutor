@@ -102,8 +102,7 @@ pub fn Book.search(b: Book, query: str, limit: u64) -> Vec<u64> {
     let hits: Vec<u64> = []
     for i in 0..b.openings.len() {
         let hay = std.text.ascii_lower_str("${b.openings[i].eco} ${b.openings[i].name}")
-        let all = true
-        for w in words { if !hay.contains(w) { all = false; break } }
+        let all = for w in words { if !hay.contains(w) { break false } } else { true }
         if all { hits.push(i) }
     }
     hits.sort_by { x, y => b.openings[x].name.len().cmp(b.openings[y].name.len()) }
