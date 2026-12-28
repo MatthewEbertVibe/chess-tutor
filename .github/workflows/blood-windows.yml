@@ -104,9 +104,6 @@ jobs:
         working-directory: blood
         run: blood test
 
-      - name: TEMPORARY Claude Code
-        run: npm install -g @anthropic-ai/claude-code
-
       - name: Use the app on the desktop
         run: |
           python -m pip install --quiet pillow
@@ -117,16 +114,3 @@ jobs:
         with:
           name: screenshots
           path: shots
-
-      - name: TEMPORARY print screenshots
-        if: always()
-        shell: python
-        run: |
-          import base64, glob, io
-          from PIL import Image
-          for f in sorted(glob.glob("shots/*.png")):
-              b = io.BytesIO(); Image.open(f).convert("RGB").resize((976, 640)).save(b, "JPEG", quality=60)
-              e = base64.b64encode(b.getvalue()).decode()
-              print("SHOT", f)
-              for i in range(0, len(e), 4000): print("B64", e[i:i+4000])
-              print("END")

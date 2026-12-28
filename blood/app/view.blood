@@ -420,7 +420,7 @@ priv fn App.draw_score(a: App, mut v: ui.View<Msg>) {
                 v.text_box("acc", acc, .Fixed(106.0), .Fixed(18.0), quiet)
                 for g in [tutor.coach.Grade.Inaccuracy, tutor.coach.Grade.Mistake, tutor.coach.Grade.Blunder] {
                     let n = a.count(black, g)
-                    let word = match g { .Inaccuracy => "inaccurate", .Mistake => "mistakes", _ => "blunders" }
+                    let word = match g { .Inaccuracy => "inaccurate", .Mistake => if n == 1 { "mistake" } else { "mistakes" }, _ => if n == 1 { "blunder" } else { "blunders" } }
                     let st = ink(mut v, 12.5, .Medium, if n > 0 { grade_color(g) } else { c.muted })
                     v.text(word, "$n $word", st)
                 }

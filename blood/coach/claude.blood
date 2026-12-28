@@ -101,6 +101,7 @@ priv fn answer(r: Route, prompt: str, work_dir: str, jobs: std.sync.Channel<Job>
         return read_api(body, status)?
     }
     let text = out.trim()
+    if !ok && text.contains("/login") { fail NoAnswer { why: "Claude Code is not signed in. Open a terminal, run claude, sign in, then ask again." } }
     if !ok { fail NoAnswer { why: if text.is_empty() { "Claude Code stopped without an answer." } else { "Claude Code: $text" } } }
     if text.is_empty() { fail NoAnswer { why: "Claude sent an empty answer." } }
     text

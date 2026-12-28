@@ -2,6 +2,8 @@
 
 A native desktop chess coach for Windows, written in [Blood](https://github.com/anomalyco/blood). It is a second take on the MCP app in the rest of this repository: same idea, but a window of its own.
 
+![The app on Windows, with the Ruy Lopez open on the Openings page](../docs/images/blood-app.jpg)
+
 - **Play** Stockfish at ten levels. Each of your moves is graded, and Claude can explain your mistakes as you make them.
 - **Openings**: search 3,865 named lines, step through them, and practise either side from memory.
 - **Review** your chess.com games by username, or any game by pasting its PGN: accuracy, an evaluation graph, and a grade for every move.

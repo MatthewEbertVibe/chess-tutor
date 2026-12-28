@@ -217,11 +217,13 @@ priv fn App.follow(mut a: App) {
     let p = a.current()
     let fen = p.fen()
     let known: u64 = if a.seen.get_view(fen) is .Some(s) { s.depth } else { 0 }
-    let wanted = p.outcome() is .Playing && known < LIVE_DEPTH
+    // With the lines hidden, stopping sooner lets the student's last move be graded sooner.
+    let depth = if a.mode == .Play && !a.hints { GRADE_DEPTH } else { LIVE_DEPTH }
+    let wanted = p.outcome() is .Playing && known < depth
     if wanted && fen == a.live_fen { return }
     a.live_seq += 1
     a.live_fen = if wanted { fen.clone() } else { "" }
-    a.orders.push(.Engine(.Live { seq: a.live_seq, fen: a.live_fen.clone(), depth: LIVE_DEPTH, lines: 3 }))
+    a.orders.push(.Engine(.Live { seq: a.live_seq, fen: a.live_fen.clone(), depth, lines: 3 }))
 }
 
 /// Queues every position of the game that has not been looked at closely enough to grade.
@@ -626,7 +628,7 @@ pub fn App.on(mut a: App, move msg: Msg) {
             a.refresh()
             a.ask_reply()
         }
-        .ToggleHints => a.hints = !a.hints
+        .ToggleHints => { a.hints = !a.hints; a.live_fen = ""; a.follow() }
         .ToggleAuto => { a.settings.explain_mistakes = !a.settings.explain_mistakes; a.orders.push(.Save) }
         .ReviewThis => {
             if a.play.plies.is_empty() { return }
