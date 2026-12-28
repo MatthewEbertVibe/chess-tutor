@@ -1,0 +1,15 @@
+name: Probe
+on:
+  push:
+    paths: [".github/workflows/probe.yml"]
+jobs:
+  probe:
+    runs-on: windows-2025
+    steps:
+      - shell: pwsh
+        run: |
+          Get-Command claude -All -ErrorAction SilentlyContinue | Format-List Name,CommandType,Source
+          where.exe claude
+          Get-ChildItem "$HOME\.local\bin" -ErrorAction SilentlyContinue | Format-List FullName,Attributes,LinkType,Target
+          $env:PATHEXT
+          python -c "import shutil,os;p=shutil.which('claude');print('py',p,p and os.path.isfile(p),p and oct(os.lstat(p).st_file_attributes))"
