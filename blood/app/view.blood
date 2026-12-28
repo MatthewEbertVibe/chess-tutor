@@ -17,7 +17,8 @@ priv fn side_width(vp: ui.Size) -> f32 { vp.w - board_size(vp) - 24.0 - GAP * 3.
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let c = palette()
-    let size = board_size(v.vp())
+    // `width` and `height`, unlike `vp`, have the page drawn again when the window is resized.
+    let size = board_size(ui.Size { w: v.width(), h: v.height() })
     let root = v.style(ui.Style { bg: .Some(c.bg), color: .Some(c.text), pad: ui.Insets.all(GAP) })
     v.row("root", ui.Box { h: .Fill, gap: GAP, style: root }) { mut v =>
         v.key(.Left, ui.Mods {}, .Back)

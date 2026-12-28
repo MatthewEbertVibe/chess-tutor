@@ -78,6 +78,8 @@ jobs:
         working-directory: blood
         run: |
           New-Item -ItemType Directory -Force ..\dist | Out-Null
+          blood pkg fetch
+          if ($LASTEXITCODE -ne 0) { throw "could not fetch the packages" }
           blood build -o ..\dist\ChessTutor.exe
           if ($LASTEXITCODE -ne 0) { throw "build failed" }
           Get-ChildItem ..\dist
