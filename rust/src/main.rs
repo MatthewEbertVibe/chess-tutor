@@ -5,6 +5,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod badge;
 mod board;
 mod board3d;
 mod book;
@@ -14,6 +15,7 @@ mod coach;
 mod engine;
 mod look;
 mod openings;
+mod review_page;
 mod system;
 mod view;
 

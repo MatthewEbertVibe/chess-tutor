@@ -20,6 +20,7 @@ use glam::{
 
 use crate::{
     app::App,
+    badge,
     board::{arrows, wash},
     look::{DARK, LIGHT, MUTED, quiet_button},
     openings,
@@ -302,6 +303,15 @@ pub fn show(ui: &mut Ui, app: &mut App, size: f32) {
     ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, scene));
 
     label(ui, rect, &camera, yaw);
+    if let Some((sq, grade)) = app.board_grade() {
+        // Beside the piece's head.
+        let tall = app.board().piece_on(sq).map_or(0.0, mesh::height);
+        let right = vec3(yaw.cos(), 0.0, -yaw.sin()) * 0.3;
+        let at = camera.project(middle(sq) + right + Vec3::Y * tall);
+        let radius = size / 45.0;
+        let inside = rect.shrink(radius).clamp(rect.min + egui_vec2(at.x, at.y) * size);
+        badge::paint(ui.painter(), inside, radius, grade);
+    }
     // The openings page writes on squares; it gets each one's place in the picture.
     openings::page::draw_on_board(ui, app, |sq| {
         let corner = |x: f32, z: f32| {
@@ -554,6 +564,36 @@ mod tests {
             shot("close", 0.5, 0.5, 2.4, &none());
             shot("side", -0.6, 0.6, 2.0, &none());
         }
+    }
+
+    #[test]
+    fn openings_and_grades_are_written_on_the_board() {
+        let words = |desk: &Desk| {
+            let mut found = String::new();
+            for clipped in &desk.shapes {
+                if let egui::Shape::Text(text) = &clipped.shape
+                    && text.pos.x < 698.0
+                {
+                    found += text.galley.text();
+                    found.push('\n');
+                }
+            }
+            found
+        };
+        let mut desk = Desk::new();
+        desk.click(pos2(898.0, 38.0));
+        desk.app.open_map();
+        desk.wait();
+        desk.keep("app-map");
+        assert!(words(&desk).contains("King's Pawn"), "{}", words(&desk));
+        desk.click(pos2(1019.0, 38.0));
+        desk.app.load_pgn("1. e4 e5 2. Qh5 Nf6 3. Qxe5+ Be7");
+        desk.app.go(4);
+        let verdict = |grade| Some(crate::coach::review::Verdict { grade, loss: 0.0, best: None });
+        desk.app.verdicts = vec![verdict(crate::coach::review::Grade::Blunder); 6];
+        desk.wait();
+        assert!(desk.app.board_grade().is_some());
+        desk.keep("app-review");
     }
 
     #[test]

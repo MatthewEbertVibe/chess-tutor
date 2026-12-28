@@ -23,12 +23,16 @@ const ON_ACCENT: Color32 = Color32::from_rgb(0x0D, 0x15, 0x12);
 
 pub fn grade_color(grade: Grade) -> Color32 {
     match grade {
-        Grade::Book => Color32::from_rgb(0x9D, 0xB4, 0xD3),
-        Grade::Best => Color32::from_rgb(0x62, 0xC0, 0x8E),
-        Grade::Good => Color32::from_rgb(0xA9, 0xC7, 0xA0),
-        Grade::Inaccuracy => Color32::from_rgb(0xE3, 0xCB, 0x5B),
-        Grade::Mistake => Color32::from_rgb(0xEB, 0x9B, 0x48),
-        Grade::Blunder => Color32::from_rgb(0xEE, 0x6C, 0x5F),
+        Grade::Brilliant => Color32::from_rgb(0x1F, 0xC8, 0xC0),
+        Grade::Great => Color32::from_rgb(0x4C, 0x8D, 0xF0),
+        Grade::Best => Color32::from_rgb(0x3F, 0xB9, 0x6B),
+        Grade::Excellent => Color32::from_rgb(0x8F, 0xCB, 0x4E),
+        Grade::Good => Color32::from_rgb(0xA3, 0xBF, 0x9A),
+        Grade::Book => Color32::from_rgb(0xA8, 0x93, 0xE6),
+        Grade::Inaccuracy => Color32::from_rgb(0xF5, 0xC8, 0x42),
+        Grade::Mistake => Color32::from_rgb(0xF2, 0x8F, 0x3B),
+        Grade::Miss => Color32::from_rgb(0xEE, 0x7A, 0xB4),
+        Grade::Blunder => Color32::from_rgb(0xEE, 0x50, 0x4A),
     }
 }
 

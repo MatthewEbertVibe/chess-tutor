@@ -3,4 +3,5 @@
 pub mod advice;
 pub mod claude;
 pub mod prompt;
+pub mod report;
 pub mod review;

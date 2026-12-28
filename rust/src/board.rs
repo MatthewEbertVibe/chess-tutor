@@ -8,8 +8,9 @@ use eframe::egui::{
 
 use crate::{
     app::{App, Mode},
+    badge,
     chess::landing,
-    look::{ACCENT, DARK, GLOW, IVORY, LIGHT},
+    look::{ACCENT, DARK, GLOW, IVORY, LIGHT, grade_color},
     openings,
 };
 
@@ -119,6 +120,12 @@ pub fn show(ui: &mut Ui, app: &mut App, size: f32) {
         draw_arrow(ui.painter(), grid.cell(from).center(), grid.cell(to).center(), grid.side(), color);
     }
     openings::page::draw_on_board(ui, app, |sq| grid.cell(sq));
+    if let Some((sq, grade)) = app.board_grade() {
+        // On the corner of the square, and inside the board.
+        let radius = grid.side() * 0.2;
+        let corner = grid.cell(sq).right_top() + vec2(-radius * 0.4, radius * 0.4);
+        badge::paint(ui.painter(), rect.shrink(radius).clamp(corner), radius, grade);
+    }
     if let (Some(from), Some(at)) = (lifted, response.interact_pointer_pos()) {
         let side = grid.side();
         let inside = rect.shrink(side / 2.0).clamp(at);
@@ -133,13 +140,14 @@ pub fn wash(app: &App) -> impl Fn(Square) -> Option<(Color32, f32)> + use<> {
     let last = game.at.checked_sub(1).map(|i| (game.plies[i].mv.from, landing(game.position_at(i), game.plies[i].mv)));
     let checked = (!board.checkers().is_empty()).then(|| board.king(board.side_to_move()));
     let (picked, look) = (app.picked, app.tip.look);
+    let glow = app.board_grade().map_or(GLOW, |(_, grade)| grade_color(grade));
     move |sq| {
         if checked == Some(sq) {
             Some((DANGER, 0.65))
         } else if picked == Some(sq) || look == Some(sq) {
             Some((ACCENT, 0.6))
         } else if last.is_some_and(|(from, to)| from == sq || to == sq) {
-            Some((GLOW, 0.45))
+            Some((glow, 0.5))
         } else {
             None
         }

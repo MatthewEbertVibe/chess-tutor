@@ -1,7 +1,8 @@
 //! Judging moves: how good each one was, and which pieces are hanging. Stockfish supplies the scores.
 
-use cozy_chess::{Board, Color, Move, Piece};
+use cozy_chess::{Board, Color, Move, Piece, Square};
 
+use super::advice;
 use crate::{
     chess::{self, Game, Outcome},
     engine::uci::Analysis,
@@ -9,11 +10,18 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grade {
-    Book,
+    /// Gives up material and is right to.
+    Brilliant,
+    /// The only good move.
+    Great,
     Best,
+    Excellent,
     Good,
+    Book,
     Inaccuracy,
     Mistake,
+    /// Lets the other side off after their error.
+    Miss,
     Blunder,
 }
 
@@ -26,23 +34,70 @@ pub struct Verdict {
 }
 
 impl Grade {
+    /// Every grade, in the order a review lists them.
+    pub const ALL: [Self; 10] = [
+        Self::Brilliant,
+        Self::Great,
+        Self::Best,
+        Self::Excellent,
+        Self::Good,
+        Self::Book,
+        Self::Inaccuracy,
+        Self::Mistake,
+        Self::Miss,
+        Self::Blunder,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Brilliant => "Brilliant",
+            Self::Great => "Great",
+            Self::Best => "Best",
+            Self::Excellent => "Excellent",
+            Self::Good => "Good",
+            Self::Book => "Book",
+            Self::Inaccuracy => "Inaccuracy",
+            Self::Mistake => "Mistake",
+            Self::Miss => "Miss",
+            Self::Blunder => "Blunder",
+        }
+    }
+
+    /// Completes a sentence that starts with the move.
+    pub fn phrase(self) -> &'static str {
+        match self {
+            Self::Brilliant => "is brilliant",
+            Self::Great => "is a great move",
+            Self::Best => "is the best move",
+            Self::Excellent => "is excellent",
+            Self::Good => "is good",
+            Self::Book => "is a book move",
+            Self::Inaccuracy => "is an inaccuracy",
+            Self::Mistake => "is a mistake",
+            Self::Miss => "misses a chance",
+            Self::Blunder => "is a blunder",
+        }
+    }
+
     /// The mark written after a move, as in annotated games.
     pub fn mark(self) -> &'static str {
         match self {
+            Self::Brilliant => "!!",
+            Self::Great => "!",
             Self::Inaccuracy => "?!",
-            Self::Mistake => "?",
+            Self::Mistake | Self::Miss => "?",
             Self::Blunder => "??",
             _ => "",
         }
     }
 
     pub fn is_error(self) -> bool {
-        matches!(self, Self::Inaccuracy | Self::Mistake | Self::Blunder)
+        self == Self::Inaccuracy || self.is_serious()
     }
 
     /// Bad enough to stop and look at.
     pub fn is_serious(self) -> bool {
-        matches!(self, Self::Mistake | Self::Blunder)
+        matches!(self, Self::Mistake | Self::Miss | Self::Blunder)
     }
 }
 
@@ -72,10 +127,47 @@ pub fn judge(board: &Board, mv: Move, before: &Analysis, after: &Analysis, in_bo
         30.0.. => Grade::Blunder,
         20.0.. => Grade::Mistake,
         10.0.. => Grade::Inaccuracy,
+        ..3.0 => Grade::Excellent,
         _ => Grade::Good,
     };
     let grade = if in_book && !grade.is_serious() { Grade::Book } else { grade };
     Verdict { grade, loss: if same { 0.0 } else { loss }, best }
+}
+
+/// Picks out the moves that deserve more than a plain grade. `gift` is what the other side's last move
+/// gave away, and `last` is where it landed.
+pub fn refine(
+    verdict: Verdict,
+    board: &Board,
+    mv: Move,
+    before: &Analysis,
+    gift: f64,
+    last: Option<Square>,
+) -> Verdict {
+    let had = chances(worth(board, before));
+    let kept = had - verdict.loss;
+    let grade = match verdict.grade {
+        // Still in the game, but the chance has gone.
+        Grade::Mistake | Grade::Blunder if gift >= 10.0 && kept >= 40.0 => Grade::Miss,
+        Grade::Best => match before.lines.get(1).map(|l| chances(l.score.cp())) {
+            // Winning anyway makes no move special, and neither does having no choice.
+            Some(second) if second < 95.0 => {
+                let mates = chess::outcome(&chess::after(board, mv)) == Outcome::Checkmate;
+                let easy =
+                    mates || last == Some(mv.to) || !board.checkers().is_empty() || advice::wins_material(board, mv);
+                if kept >= 45.0 && advice::sacrifice(board, mv) >= 2 {
+                    Grade::Brilliant
+                } else if !easy && kept >= 40.0 && had - second >= 15.0 {
+                    Grade::Great
+                } else {
+                    Grade::Best
+                }
+            }
+            _ => Grade::Best,
+        },
+        plain => plain,
+    };
+    Verdict { grade, ..verdict }
 }
 
 /// One move's accuracy from 0 to 100, by Lichess's published curve.
@@ -158,6 +250,42 @@ mod tests {
         assert_eq!(grade("e4", 30, -20, false), Grade::Best);
         assert_eq!(grade("e4", 30, -20, true), Grade::Book);
         assert_eq!(grade("f3", 30, 500, true), Grade::Blunder);
+    }
+
+    /// The grade of a first choice, when the second scores `second`.
+    fn refined(fen: &str, uci: &str, cp: i32, second: i32, last: Option<Square>) -> Grade {
+        let board = chess::parse_fen(fen).unwrap();
+        let mut before = scored(cp, uci);
+        before.lines.push(Line { score: Score::Cp(second), moves: vec!["a2a3".to_owned()] });
+        let mv = chess::from_uci(&board, uci).unwrap();
+        refine(judge(&board, mv, &before, &scored(-cp, "a7a6"), false), &board, mv, &before, 0.0, last).grade
+    }
+
+    #[test]
+    fn giving_up_a_piece_well_is_brilliant_and_an_only_move_is_great() {
+        // The Greek gift: the bishop goes for a pawn.
+        let gift = "r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQ - 0 1";
+        assert_eq!(refined(gift, "d3h7", 250, 40, None), Grade::Brilliant);
+        assert_eq!(refined(gift, "d3h7", 2500, 2000, None), Grade::Best);
+        assert_eq!(refined(gift, "e1g1", 30, 20, None), Grade::Best);
+        assert_eq!(refined(gift, "e1g1", 30, -300, None), Grade::Great);
+        // Taking a loose queen, or taking back, is the obvious thing to do.
+        let loose = "4k3/8/8/3q4/8/4N3/P7/4K3 w - - 0 1";
+        assert_eq!(refined(loose, "e3d5", 500, -600, None), Grade::Best);
+    }
+
+    #[test]
+    fn failing_to_punish_an_error_is_a_miss() {
+        let start = Board::default();
+        let mv = chess::from_san(&start, "a3").unwrap();
+        let before = scored(700, "e2e4");
+        let grade = |after, gift| {
+            let plain = judge(&start, mv, &before, &scored(after, "e7e5"), false);
+            refine(plain, &start, mv, &before, gift, None).grade
+        };
+        assert_eq!(grade(0, 40.0), Grade::Miss);
+        assert_eq!(grade(0, 0.0), Grade::Blunder);
+        assert_eq!(grade(600, 40.0), Grade::Blunder);
     }
 
     #[test]

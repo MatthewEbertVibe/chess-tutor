@@ -1,23 +1,20 @@
 //! The window: the board on the left; tabs, the coach and everything else on the right.
 
 use cozy_chess::{Color, Piece};
-use eframe::egui::{
-    self, Align, Color32, Key, Layout, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke, Ui, UiBuilder, pos2,
-    vec2,
-};
+use eframe::egui::{self, Align, Color32, Key, Layout, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 
 use crate::{
     app::{App, Engine, Mode, Tab},
-    board, board3d,
+    badge, board, board3d,
     chess::{Game, Outcome},
-    chesscom::{day, month_name},
     coach::review::{Grade, line_text, side_name},
     engine::uci,
     look::{
-        ACCENT, BG, GLOW, IVORY, LINE, MUTED, PANEL, TEXT, at_right, button, choice, field_row, grade_color, list,
-        list_row, main_button, note, panel, quiet_button, strong, toggle,
+        ACCENT, BG, GLOW, LINE, MUTED, TEXT, at_right, button, choice, field_row, grade_color, list, main_button, note,
+        panel, quiet_button, strong, toggle,
     },
     openings::{self, study::Page},
+    review_page,
 };
 
 /// The least width of the right-hand column.
@@ -68,8 +65,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             match app.tab {
                 Tab::Play => play(ui, app),
                 Tab::Openings => openings::page::show(ui, app),
-                Tab::Review if app.reviewing => report(ui, app),
-                Tab::Review => games(ui, app),
+                Tab::Review if app.reviewing => review_page::report(ui, app),
+                Tab::Review => review_page::games(ui, app),
                 Tab::Setup => setup(ui, app),
             }
         });
@@ -174,7 +171,7 @@ fn tabs(ui: &mut Ui, app: &mut App) {
 }
 
 /// What to say when a feature needs Stockfish and it is not there.
-fn engine_note(ui: &mut Ui, app: &mut App, need: &str) {
+pub fn engine_note(ui: &mut Ui, app: &mut App, need: &str) {
     match app.engine {
         Engine::Ready(_) => {}
         Engine::Starting => note(ui, "Starting Stockfish...", MUTED),
@@ -289,7 +286,7 @@ fn tip(ui: &mut Ui, app: &mut App) {
 }
 
 /// The engine's best lines for the position on the board.
-fn lines(ui: &mut Ui, app: &App) {
+pub fn lines(ui: &mut Ui, app: &App) {
     let Some(now) = app.now().filter(|_| app.shows_lines()) else { return };
     let board = app.board();
     ui.vertical(|ui| {
@@ -349,7 +346,7 @@ pub fn moves(ui: &mut Ui, app: &mut App) {
 fn move_button(ui: &mut Ui, app: &App, i: usize) -> bool {
     let game = app.game();
     let grade = app.verdicts.get(i).copied().flatten().map(|v| v.grade);
-    let color = grade.filter(|g| g.is_error() || *g == Grade::Book).map_or(TEXT, grade_color);
+    let color = grade.filter(|g| !g.mark().is_empty()).map_or(TEXT, grade_color);
     let here = game.at == i + 1;
     let (rect, response) = ui.allocate_exact_size(vec2(160.0, 26.0), Sense::click());
     let label = format!("{}{}", game.plies[i].san, grade.map_or("", Grade::mark));
@@ -358,161 +355,16 @@ fn move_button(ui: &mut Ui, app: &App, i: usize) -> bool {
         ui.painter().rect_filled(rect, 5.0, if here { LINE } else { crate::look::RAISED });
     }
     let font = egui::FontId::proportional(13.5);
-    ui.painter().text(rect.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
+    ui.painter().text(rect.left_center() + vec2(30.0, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
+    if let Some(grade) = grade {
+        badge::paint(ui.painter(), rect.left_center() + vec2(15.0, 0.0), 8.5, grade);
+    }
     // Following a game keeps its latest move in view.
     let was = ui.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<bool>(response.id), here));
     if here && !was {
-        response.scroll_to_me(None);
+        response.scroll_to_me(Some(Align::Center));
     }
     response.clicked()
-}
-
-// Review
-
-fn games(ui: &mut Ui, app: &mut App) {
-    if field_row(ui, "chess.com username", &mut app.user, "Get games", true) {
-        app.fetch();
-    }
-    if field_row(ui, "Or paste any game's PGN here", &mut app.pgn, "Review it", false) {
-        app.load_typed_pgn();
-    }
-    if !app.review_note.is_empty() {
-        note(ui, &app.review_note, grade_color(Grade::Mistake));
-    }
-    if app.fetching {
-        note(ui, "Asking chess.com...", MUTED);
-    }
-    let Some(month) = app.months.get(app.month) else { return };
-    let title = format!("{} games in {}", app.entries.len(), month_name(month));
-    ui.horizontal(|ui| {
-        ui.label(strong(title, 13.5));
-        at_right(ui, |ui| {
-            if app.month + 1 < app.months.len() && button(ui, "Older") {
-                app.load_month(app.month + 1);
-            }
-            if app.month > 0 && button(ui, "Newer") {
-                app.load_month(app.month - 1);
-            }
-        });
-    });
-    let mut load = None;
-    let height = ui.available_height();
-    list(ui, "games", height, |ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        for entry in &app.entries {
-            let (white, black) = (&entry.white, &entry.black);
-            let title = format!("{} ({}) vs {} ({})", white.username, white.rating, black.username, black.rating);
-            let detail = format!("{}, {}, {}", entry.outcome_for(&app.settings.user), entry.speed, day(entry.ended));
-            if list_row(ui, &title, &detail) {
-                load = Some(entry.pgn.clone());
-            }
-        }
-    });
-    if let Some(pgn) = load {
-        app.load_pgn(&pgn);
-    }
-}
-
-fn report(ui: &mut Ui, app: &mut App) {
-    ui.horizontal(|ui| {
-        if button(ui, "All games") {
-            app.close_review();
-        }
-        at_right(ui, |ui| {
-            if let Some(next) = app.next_error() {
-                if app.retry.is_none() && main_button(ui, "Fix my mistakes") {
-                    app.start_retry();
-                }
-                if button(ui, "Next mistake") {
-                    app.go(next);
-                }
-            } else if app.progress() >= 1.0 && app.engine_ready() {
-                ui.label(RichText::new("No mistakes or blunders").color(MUTED));
-            }
-        });
-    });
-    engine_note(ui, app, "Connect Stockfish to grade this game.");
-    if let Some(retry) = app.retry.clone() {
-        panel(12).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            note(ui, retry.note, if retry.done { grade_color(Grade::Best) } else { TEXT });
-            ui.horizontal(|ui| {
-                if retry.done {
-                    if main_button(ui, "Next one") {
-                        app.next_retry();
-                    }
-                } else {
-                    if button(ui, "Show me") {
-                        app.show_retry();
-                    }
-                    if button(ui, "Skip") {
-                        app.next_retry();
-                    }
-                }
-                if quiet_button(ui, "Done") {
-                    app.stop_retry();
-                }
-            });
-        });
-    }
-    if app.progress() < 1.0 && app.engine_ready() {
-        ui.add(
-            egui::ProgressBar::new(app.progress())
-                .desired_height(18.0)
-                .fill(ACCENT)
-                .text(RichText::new(format!("Analysing {:.0}%", app.progress() * 100.0)).size(12.0)),
-        );
-    }
-    score(ui, app);
-    graph(ui, app);
-    lines(ui, app);
-    moves(ui, app);
-}
-
-/// Each side's accuracy and errors.
-fn score(ui: &mut Ui, app: &App) {
-    egui::Grid::new("score").spacing(vec2(14.0, 3.0)).show(ui, |ui| {
-        ui.spacing_mut().interact_size.y = 18.0;
-        for side in [Color::White, Color::Black] {
-            ui.label(strong(side_name(side), 13.0));
-            let accuracy = app.accuracy(side).map(|x| format!("{x:.0}% accuracy")).unwrap_or_default();
-            ui.label(RichText::new(accuracy).size(12.5).color(MUTED));
-            for (grade, one, many) in [
-                (Grade::Inaccuracy, "inaccuracy", "inaccuracies"),
-                (Grade::Mistake, "mistake", "mistakes"),
-                (Grade::Blunder, "blunder", "blunders"),
-            ] {
-                let n = app.count(side, grade);
-                let color = if n > 0 { grade_color(grade) } else { MUTED };
-                ui.label(strong(format!("{n} {}", if n == 1 { one } else { many }), 12.5).color(color));
-            }
-            ui.end_row();
-        }
-    });
-}
-
-/// White's winning chances through the game.
-fn graph(ui: &mut Ui, app: &mut App) {
-    let game = app.game();
-    let count = game.plies.len();
-    if count < 2 {
-        return;
-    }
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
-    let inner = rect.shrink2(vec2(6.0, 5.0));
-    let at = |x: usize, y: f32| -> Pos2 { inner.lerp_inside(vec2(x as f32 / count as f32, y)) };
-    let painter = ui.painter();
-    painter.rect_filled(rect, 9.0, PANEL);
-    painter.line_segment([at(0, 0.5), at(count, 0.5)], Stroke::new(1.0, LINE));
-    painter.line_segment([at(game.at, 0.0), at(game.at, 1.0)], Stroke::new(1.5, GLOW));
-    let points = (0..=count).filter_map(|i| Some(at(i, 1.0 - app.share_at(game.position_at(i))?)));
-    painter.add(Shape::line(points.collect(), Stroke::new(2.0, IVORY)));
-    if response.clicked()
-        && let Some(pointer) = response.interact_pointer_pos()
-    {
-        let x = ((pointer.x - inner.left()) / inner.width()).clamp(0.0, 1.0);
-        app.go((x * count as f32).round() as usize);
-    }
 }
 
 // Setup
@@ -572,15 +424,21 @@ fn coach(ui: &mut Ui, app: &mut App) {
         ui.label(strong("Ask Claude", 14.0));
         at_right(ui, |ui| {
             let hidden = app.retry.as_ref().is_some_and(|r| !r.done);
+            let summary = app.on_summary();
             let label = match app.mode {
                 Mode::Play if app.settings.help == 2 => "Explain more",
                 Mode::Play => "Give me a hint",
                 _ if hidden => "Give me a hint",
+                Mode::Review if summary => "Sum up this game",
                 _ if app.retry.is_some() || app.game().at == 0 => "Explain this position",
                 _ => "Explain this move",
             };
             if main_button(ui, label) {
-                app.explain();
+                if summary {
+                    app.explain_game();
+                } else {
+                    app.explain();
+                }
             }
         });
     });

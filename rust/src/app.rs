@@ -1,7 +1,7 @@
 //! The app's state and every rule about how it changes. It touches nothing outside itself: work for
 //! the engine, Claude, the network and the disk leaves as `Order`s that `main` carries out.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, ops::Range};
 
 use cozy_chess::{Board, Color, Move, Piece, Square};
 
@@ -13,7 +13,8 @@ use crate::{
         advice::{self, cost, idea, piece_on},
         claude,
         prompt::Facts,
-        review::{self, Grade, Verdict, judge},
+        report::{self, told_about},
+        review::{self, Grade, Verdict, judge, refine, side_name},
     },
     engine::{
         host::{Job, News, Search},
@@ -45,6 +46,13 @@ pub enum Tab {
     Openings,
     Review,
     Setup,
+}
+
+/// The two views of a reviewed game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Summary,
+    Moves,
 }
 
 #[derive(Debug)]
@@ -171,6 +179,7 @@ pub struct App {
     pub pgn: String,
     pub review_note: String,
     pub reviewing: bool,
+    pub page: Page,
 
     /// How Claude is reached, if it can be.
     pub claude: Option<&'static str>,
@@ -227,6 +236,7 @@ impl App {
             pgn: String::new(),
             review_note: String::new(),
             reviewing: false,
+            page: Page::Summary,
             claude,
             ask_seq: 0,
             said: None,
@@ -370,7 +380,15 @@ impl App {
         let before = deep(was)?;
         let over = Analysis::default();
         let after = if chess::outcome(is) == Outcome::Playing { deep(is)? } else { &over };
-        Some(judge(was, game.plies[i].mv, before, after, self.book.has_move(game, i)))
+        let mv = game.plies[i].mv;
+        let plain = judge(was, mv, before, after, self.book.has_move(game, i));
+        let last = i.checked_sub(1);
+        let gift = last.and_then(|j| {
+            let earlier = game.position_at(j);
+            Some(judge(earlier, game.plies[j].mv, deep(earlier)?, before, false).loss)
+        });
+        let landed = last.map(|j| landing(game.position_at(j), game.plies[j].mv));
+        Some(refine(plain, was, mv, before, gift.unwrap_or(0.0), landed))
     }
 
     /// How much of a review is done, from 0 to 1.
@@ -623,6 +641,11 @@ impl App {
         self.retry_from(self.review.at);
     }
 
+    /// Tries again the move that is on the board.
+    pub fn retry_this(&mut self) {
+        self.retry_from(self.review.at.saturating_sub(1));
+    }
+
     pub fn next_retry(&mut self) {
         self.retry_from(self.retry.as_ref().map_or(self.review.at, |r| r.ply + 1));
     }
@@ -637,6 +660,7 @@ impl App {
         self.go(from);
         let Some(ply) = self.next_error().map(|n| n - 1) else { return };
         self.go(ply);
+        self.page = Page::Moves;
         let note = format!("{} was played here. Find a better move.", self.review.move_name(ply));
         self.retry = Some(Retry { ply, tried: None, note, done: false });
     }
@@ -673,7 +697,7 @@ impl App {
             Grade::Inaccuracy => {
                 format!("{name} is not it. It is better, but there is something stronger still. Try again.")
             }
-            Grade::Mistake | Grade::Blunder => {
+            Grade::Mistake | Grade::Miss | Grade::Blunder => {
                 format!("{name} is not it. {} Try again.", cost(board, mv, &verdict, after))
             }
             _ => format!("Yes, {name}! It {}.", idea(board, mv, Score::Cp(0), None).why),
@@ -896,13 +920,18 @@ impl App {
     /// Which side the chess.com user played in the game under review.
     pub fn review_side(&self) -> Option<Color> {
         let me = &self.settings.user;
-        let played = |side| !me.is_empty() && self.review.tag(side).eq_ignore_ascii_case(me);
+        let played = |side| {
+            let name = self.review.tag(side);
+            // `You` is the student in a game played here.
+            name == "You" || !me.is_empty() && name.eq_ignore_ascii_case(me)
+        };
         if played("White") { Some(Color::White) } else { played("Black").then_some(Color::Black) }
     }
 
     fn load_review(&mut self, game: Game) {
         self.review = game;
         self.reviewing = true;
+        self.page = Page::Summary;
         self.review_note.clear();
         self.show_tab(Tab::Review);
     }
@@ -949,25 +978,97 @@ impl App {
         (0..count).map(|k| (self.review.at + k) % count).find(wrong).map(|i| i + 1)
     }
 
-    /// The verdicts on one side's moves.
-    fn verdicts_on(&self, side: Color) -> impl Iterator<Item = &Option<Verdict>> {
+    /// The verdicts on one side's moves among `plies`.
+    fn verdicts_on(&self, side: Color, plies: Range<usize>) -> impl Iterator<Item = &Option<Verdict>> {
         let game = self.game();
-        self.verdicts
-            .iter()
-            .enumerate()
-            .filter(move |(i, _)| game.position_at(*i).side_to_move() == side)
-            .map(|(_, v)| v)
+        let theirs = move |i: &usize| game.position_at(*i).side_to_move() == side;
+        plies.filter(theirs).filter_map(|i| self.verdicts.get(i))
     }
 
-    /// Average accuracy of one side, once every move is graded.
-    pub fn accuracy(&self, side: Color) -> Option<f64> {
-        let marks: Option<Vec<f64>> = self.verdicts_on(side).map(|v| Some(review::accuracy((*v)?.loss))).collect();
+    /// Average accuracy of one side over `plies`, once all of them are graded.
+    pub fn accuracy(&self, side: Color, plies: Range<usize>) -> Option<f64> {
+        let marks: Option<Vec<f64>> =
+            self.verdicts_on(side, plies).map(|v| Some(review::accuracy((*v)?.loss))).collect();
         let marks = marks.filter(|m| !m.is_empty())?;
         Some(marks.iter().sum::<f64>() / marks.len() as f64)
     }
 
     pub fn count(&self, side: Color, grade: Grade) -> usize {
-        self.verdicts_on(side).flatten().filter(|v| v.grade == grade).count()
+        self.verdicts_on(side, 0..self.verdicts.len()).flatten().filter(|v| v.grade == grade).count()
+    }
+
+    /// The last move's grade and where it landed, for marking the board of a reviewed game.
+    pub fn board_grade(&self) -> Option<(Square, Grade)> {
+        let i = self.game().at.checked_sub(1).filter(|_| self.mode == Mode::Review)?;
+        let grade = self.verdicts.get(i)?.as_ref()?.grade;
+        Some((landing(self.review.position_at(i), self.review.plies[i].mv), grade))
+    }
+
+    /// Stockfish's score after `n` plies, from White's side.
+    pub fn score_at(&self, n: usize) -> Option<String> {
+        let board = self.game().position_at(n);
+        match chess::outcome(board) {
+            Outcome::Playing => Some(self.known(board)?.lines.first()?.score.text(board.side_to_move())),
+            Outcome::Checkmate => Some(if board.side_to_move() == Color::Black { "1-0" } else { "0-1" }.to_owned()),
+            _ => Some("0.00".to_owned()),
+        }
+    }
+
+    /// Why a move of the reviewed game earned its grade.
+    pub fn why_graded(&self, i: usize) -> Option<String> {
+        let verdict = (*self.verdicts.get(i)?)?;
+        let (board, mv) = (self.review.position_at(i), self.review.plies[i].mv);
+        let last = i.checked_sub(1).map(|j| self.review.plies[j].mv);
+        let first = self.known(board)?.lines.first()?.score;
+        let text = match verdict.grade {
+            Grade::Book => {
+                self.book.name_of(&chess::after(board, mv)).map_or_else(String::new, |o| format!("{}.", o.name))
+            }
+            grade if grade.is_error() => {
+                let after = self.known(self.review.position_at(i + 1)).cloned().unwrap_or_default();
+                let better = verdict
+                    .best
+                    .map(|b| format!(" Better was {}: it {}.", san(board, b), idea(board, b, first, last).why));
+                cost(board, mv, &verdict, &after) + &better.unwrap_or_default()
+            }
+            grade => {
+                // A score belongs to the first choice alone.
+                let score = if verdict.best == Some(mv) { first } else { Score::Cp(0) };
+                let extra = match grade {
+                    Grade::Brilliant => " It gives up material for something better.",
+                    Grade::Great => " Every other move was clearly worse.",
+                    _ => "",
+                };
+                format!("It {}.{extra}", idea(board, mv, score, last).why)
+            }
+        };
+        let side = board.side_to_move();
+        Some(told_about(&text, side, self.review_side() == Some(side)))
+    }
+
+    /// Whether a reviewed game's summary is on show.
+    pub fn on_summary(&self) -> bool {
+        self.mode == Mode::Review && self.reviewing && self.page == Page::Summary
+    }
+
+    /// Asks Claude for an account of the whole game.
+    pub fn explain_game(&mut self) {
+        let mut ask = format!("Result: {}.\n", report::result(&self.review));
+        for side in [Color::White, Color::Black] {
+            if let Some(accuracy) = self.accuracy(side, 0..self.verdicts.len()) {
+                ask += &format!("{}'s accuracy: {accuracy:.0}%.\n", side_name(side));
+            }
+        }
+        for (i, verdict) in self.verdicts.iter().enumerate() {
+            if let Some(v) = verdict
+                && (v.grade.is_serious() || matches!(v.grade, Grade::Brilliant | Grade::Great))
+            {
+                let why = self.why_graded(i).unwrap_or_default();
+                ask += &format!("{} {}. {why}\n", self.review.move_name(i), v.grade.phrase());
+            }
+        }
+        ask += "Those are the key moments of the whole game. Tell its story in four to six sentences: how the opening went, where it turned and why, and the one thing the student should work on.";
+        self.ask("The whole game".to_owned(), &ask);
     }
 
     pub fn fetch(&mut self) {
@@ -1132,11 +1233,16 @@ fn verdict_text(game: &Game, i: usize, verdict: &Verdict) -> String {
     let better = verdict.best.map(|b| san(game.position_at(i), b));
     match (verdict.grade, better) {
         (Grade::Book, _) => format!("{name} is a well-known opening move."),
+        (Grade::Brilliant, _) => format!("{name} is brilliant: it gives up material for something better."),
+        (Grade::Great, _) => format!("{name} is a great move: nothing else was nearly as good."),
         (Grade::Best, _) => format!("{name} was the best move here."),
+        (Grade::Excellent, _) => format!("{name} is excellent, as good as the best move."),
         (Grade::Good, Some(better)) => format!("{name} is fine, though {better} was the first choice."),
         (Grade::Good, None) => format!("{name} is fine."),
         (Grade::Inaccuracy, Some(better)) => format!("{name} is playable, but {better} was stronger."),
         (Grade::Inaccuracy, None) => format!("{name} is playable, but there was better."),
+        (Grade::Miss, Some(better)) => format!("{name} misses a chance: {better} was much stronger."),
+        (Grade::Miss, None) => format!("{name} misses a chance."),
         (Grade::Mistake, _) => format!("{name} is a mistake."),
         (Grade::Blunder, _) => format!("{name} is a blunder."),
     }
@@ -1376,6 +1482,29 @@ mod tests {
         play(&mut app, "d1", "g4");
         app.on_engine(News::Failed("gone".to_owned()));
         assert!(!app.held && app.may_move());
+    }
+
+    #[test]
+    fn a_review_says_why_and_offers_the_move_on_the_board_again() {
+        let mut app = connected();
+        app.settings.user = "ann".to_owned();
+        app.load_pgn("[White \"bob\"]\n[Black \"ann\"]\n\n1. e4 d6 2. Qg4 a6 *");
+        assert!(app.on_summary() && app.flipped);
+        let game = app.review.clone();
+        let lines = [(30, "e2e4"), (-30, "d7d6"), (40, "g1f3"), (800, "c8g4"), (40, "g4f3")];
+        for (i, (cp, mv)) in lines.into_iter().enumerate() {
+            learn(&mut app, game.position_at(i), cp, mv);
+        }
+        app.go(3);
+        assert_eq!(app.board_grade(), Some((sq("g4"), Grade::Blunder)));
+        let why = app.why_graded(2).unwrap();
+        assert!(why.starts_with("Black can play Bxg4 and win White's queen on g4. Better was Nf3"), "{why}");
+        app.go(4);
+        // Black had a queen for the taking.
+        assert_eq!(app.board_grade(), Some((sq("a6"), Grade::Miss)));
+        app.retry_this();
+        assert!(app.page == Page::Moves && app.review.at == 3);
+        assert_eq!(app.retry.as_ref().unwrap().ply, 3);
     }
 
     #[test]
