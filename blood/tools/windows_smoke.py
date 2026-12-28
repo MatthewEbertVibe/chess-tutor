@@ -74,13 +74,13 @@ def click(x, y, wait=0.6):
     time.sleep(wait)
 
 
-def drag(x, y, to_x, to_y):
+def drag(x, y, to_x, to_y, step=0.03):
     ox, oy = origin()
     user32.SetCursorPos(ox + x, oy + y)
     time.sleep(0.1)
     user32.mouse_event(2, 0, 0, 0, 0)
     for i in range(1, 11):
-        time.sleep(0.03)
+        time.sleep(step)
         user32.SetCursorPos(ox + x + (to_x - x) * i // 10, oy + y + (to_y - y) * i // 10)
     user32.mouse_event(4, 0, 0, 0, 0)
     time.sleep(0.6)
@@ -118,7 +118,7 @@ shot("1-start")
 # card, so each picture of it takes seconds to draw.
 if folder == "chess-tutor-rust":
     click(570, 760, 8)
-    drag(370, 400, 470, 380)
+    drag(370, 400, 470, 380, 1)
     time.sleep(10)
     shot("1b-3d-board")
     click(570, 760, 4)

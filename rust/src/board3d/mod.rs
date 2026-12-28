@@ -71,7 +71,8 @@ struct View {
     turned: bool,
     /// The piece in hand and where it is.
     held: Option<(Square, Vec3)>,
-    turning: bool,
+    /// Where the pointer was when it last turned the board.
+    turning: Option<Pos2>,
     men: Vec<Man>,
     /// Pieces on their way: the square each goes to and where it set off from.
     moving: Vec<(Square, Vec3)>,
@@ -86,7 +87,7 @@ impl Default for View {
             zoom: 1.0,
             turned: false,
             held: None,
-            turning: false,
+            turning: None,
             men: Vec::new(),
             moving: Vec::new(),
             since: 0.0,
@@ -232,30 +233,33 @@ pub fn show(ui: &mut Ui, app: &mut App, size: f32) {
         let zoom = view.zoom * (scroll * 0.0025).exp() * pinch;
         view.zoom = zoom.clamp(*ZOOMS.start(), *ZOOMS.end());
     }
-    if view.turning {
-        let by = response.drag_delta() / size;
-        view.yaw -= by.x * 3.4;
-        view.pitch = (view.pitch + by.y * 2.6).clamp(*PITCHES.start(), *PITCHES.end());
-    }
     let side = ui.ctx().animate_value_with_time(id.with("side"), if app.flipped { PI } else { 0.0 }, 0.5);
-    let yaw = view.yaw + side;
-    let camera = Camera::new(yaw, view.pitch, view.zoom);
+    let mut camera = Camera::new(view.yaw + side, view.pitch, view.zoom);
     let within = |at: Pos2| {
         let at = (at - rect.min) / size;
         vec2(at.x, at.y)
     };
-    let seen = |app: &App, at: Option<Pos2>| at.and_then(|p| camera.pick(app.board(), within(p)));
+    let seen = |camera: &Camera, app: &App, at: Option<Pos2>| at.and_then(|p| camera.pick(app.board(), within(p)));
 
     // Dragging a piece moves it. Dragging anything else turns the board.
     if response.drag_started() {
         let origin = ui.input(|i| i.pointer.press_origin());
-        let from = seen(app, origin).filter(|_| response.drag_started_by(PointerButton::Primary));
+        let from = seen(&camera, app, origin).filter(|_| response.drag_started_by(PointerButton::Primary));
         match from {
             Some(from) if app.lift(from) => view.held = Some((from, middle(from))),
-            _ => view.turning = true,
+            _ => view.turning = origin,
         }
-        view.turned |= view.turning;
     }
+    // Measured from where the pointer last was, so that no part of a quick drag is lost.
+    if let (Some(was), Some(is)) = (view.turning, response.interact_pointer_pos()) {
+        let by = (is - was) / size;
+        view.yaw -= by.x * 3.4;
+        view.pitch = (view.pitch + by.y * 2.6).clamp(*PITCHES.start(), *PITCHES.end());
+        view.turning = Some(is);
+        view.turned = true;
+        camera = Camera::new(view.yaw + side, view.pitch, view.zoom);
+    }
+    let yaw = view.yaw + side;
     let pointer = response.interact_pointer_pos().map(within);
     if let (Some((_, at)), Some(p)) = (&mut view.held, pointer)
         && let Some(ground) = camera.ground(p)
@@ -263,20 +267,20 @@ pub fn show(ui: &mut Ui, app: &mut App, size: f32) {
         *at = ground.clamp(vec3(-4.4, 0.0, -4.4), vec3(4.4, 0.0, 4.4)) + Vec3::Y * LIFT;
     }
     if response.clicked()
-        && let Some(sq) = seen(app, response.interact_pointer_pos())
+        && let Some(sq) = seen(&camera, app, response.interact_pointer_pos())
     {
         app.click(sq);
     }
     let mut dropped = None;
     if response.drag_stopped() {
-        view.turning = false;
+        view.turning = None;
         dropped = view.held.take();
         if let Some((from, _)) = dropped {
             app.drop_on(from, pointer.and_then(|p| camera.square(p)));
         }
     } else if !response.dragged() {
         view.held = None;
-        view.turning = false;
+        view.turning = None;
     }
 
     view.follow(app.board(), now, dropped);
@@ -320,7 +324,7 @@ pub fn show(ui: &mut Ui, app: &mut App, size: f32) {
         };
         Rect::from_points(&[corner(-0.5, -0.5), corner(-0.5, 0.5), corner(0.5, -0.5), corner(0.5, 0.5)])
     });
-    let holding = view.held.is_some() || view.turning;
+    let holding = view.held.is_some() || view.turning.is_some();
     if holding {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
@@ -492,12 +496,12 @@ mod tests {
         // An empty square dragged turns the board, and moves nothing.
         let from = desk.sq(Square::D5);
         desk.pull(from, from + egui_vec2(140.0, -40.0), PointerButton::Primary);
-        desk.button(from, PointerButton::Primary, false);
+        desk.button(from + egui_vec2(140.0, -40.0), PointerButton::Primary, false);
         assert!(desk.view().yaw < -0.3 && desk.view().pitch < PITCH);
         // The right button turns it from anywhere, a piece included.
         let (yaw, from) = (desk.view().yaw, desk.sq(Square::G2));
         desk.pull(from, from + egui_vec2(60.0, 0.0), PointerButton::Secondary);
-        desk.button(from, PointerButton::Secondary, false);
+        desk.button(from + egui_vec2(60.0, 0.0), PointerButton::Secondary, false);
         assert!(desk.view().yaw < yaw);
         assert_eq!(sans(&desk), "e4 Nc6");
         // Moves still land where they are aimed at from there, and zoomed in.
@@ -508,6 +512,26 @@ mod tests {
         desk.click(desk.sq(Square::D4));
         assert_eq!(sans(&desk), "e4 Nc6 d4");
         desk.keep("app-turned");
+        // A slow computer sees a whole drag in two or three frames, and turns the board as far.
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for frames in 2..=3 {
+            let (yaw, from) = (desk.view().yaw, desk.sq(Square::D5));
+            let to = from + egui_vec2(100.0, 0.0);
+            let moved = egui::Event::PointerMoved;
+            let half = moved(from + egui_vec2(50.0, 0.0));
+            let events = vec![moved(from), button(from, true), half, moved(to), button(to, false)];
+            for some in events.chunks(events.len().div_ceil(frames)) {
+                desk.frame(some.to_vec());
+            }
+            desk.wait();
+            let turned = yaw - desk.view().yaw;
+            assert!((turned - 100.0 / 656.0 * 3.4).abs() < 0.01, "turned {turned} in {frames} frames");
+        }
         // The button puts the view back, and the other side sees it from theirs.
         desk.click(pos2(646.0, 64.0));
         assert!(desk.view().yaw == 0.0 && desk.view().zoom == 1.0);
