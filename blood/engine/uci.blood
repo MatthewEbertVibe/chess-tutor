@@ -1,0 +1,121 @@
+/// The UCI protocol: reading an engine's `info` lines, and picking a move at a playing strength.
+namespace tutor.engine
+
+/// A score from the point of view of the side to move.
+@derive(Copy, Eq)
+pub enum Score {
+    Cp(i64)
+    /// Moves to mate: positive when the side to move mates, zero or negative when it is mated.
+    Mate(i64)
+}
+
+/// One line of play, best first, as UCI moves.
+pub struct Line {
+    pub score: Score
+    pub moves: Vec<str>
+}
+
+pub struct Analysis {
+    pub depth: u64 = 0
+    pub lines: Vec<Line> = []
+}
+
+pub struct Info { pub depth: u64, pub rank: u64, pub line: Line }
+
+/// Centipawns, with mates beyond any material score.
+pub fn Score.cp(s: Score) -> i64 {
+    match s {
+        .Cp(n) => n
+        .Mate(n) => if n > 0 { 100_000 - n } else { -100_000 - n }
+    }
+}
+
+/// The score White's way round: `+0.35`, `-1.20`, `#4`, `#-2`.
+pub fn Score.text(s: Score, black_to_move: bool) -> str {
+    match s {
+        .Mate(0) => "#"
+        .Mate(n) => "#${if black_to_move { 0 - n } else { n }}"
+        .Cp(n) => {
+            let w = if black_to_move { 0 - n } else { n }
+            let a = (if w < 0 { 0 - w } else { w }).to_u64()
+            let cents = a % 100
+            "${if w < 0 { "-" } else { "+" }}${a / 100}.${if cents < 10 { "0" } else { "" }}$cents"
+        }
+    }
+}
+
+/// Reads an `info` line that carries a whole line of play; bounds and progress lines give `.None`.
+pub fn read_info(text: str) -> Option<Info> {
+    if !text.starts_with("info ") { return .None }
+    let w = text.trim().split(" ")
+    let depth: u64 = 0
+    let rank: u64 = 1
+    let score: Option<Score> = .None
+    let i: u64 = 1
+    while i + 1 < w.len() {
+        if w[i] == "depth" {
+            depth = std.num.parse_u64(w[i + 1]) ?? 0
+        } else if w[i] == "multipv" {
+            rank = std.num.parse_u64(w[i + 1]) ?? 1
+        } else if w[i] == "upperbound" || w[i] == "lowerbound" || w[i] == "string" {
+            return .None
+        } else if w[i] == "score" && i + 2 < w.len() {
+            let n = std.num.parse_i64(w[i + 2]) ?? 0
+            score = .Some(if w[i + 1] == "mate" { Score.Mate(n) } else { Score.Cp(n) })
+        } else if w[i] == "pv" {
+            let .Some(s) = score else { return .None }
+            let moves = [m.clone() for m in w.slice(i + 1, w.len()) if !m.is_empty()]
+            return .Some(Info { depth, rank, line: Line { score: s, moves } })
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn Analysis.add(mut a: Analysis, move info: Info) {
+    if info.rank == 0 || info.rank > a.lines.len() + 1 { return }
+    a.depth = info.depth
+    if info.rank > a.lines.len() { a.lines.push(info.line) } else { a.lines[info.rank - 1] = info.line }
+}
+
+pub struct Level { pub label: str, pub depth: u64, pub lines: u64, pub heat: f64 }
+
+pub const LEVELS: u64 = 10
+
+/// Playing strengths 1 to 10. A higher `heat` (centipawns) makes a worse move likelier.
+pub fn level(n: u64) -> Level {
+    match n {
+        0 | 1 => Level { label: "New player", depth: 6, lines: 12, heat: 260.0 }
+        2 => Level { label: "Beginner", depth: 7, lines: 10, heat: 170.0 }
+        3 => Level { label: "Casual", depth: 8, lines: 8, heat: 110.0 }
+        4 => Level { label: "Club novice", depth: 9, lines: 6, heat: 70.0 }
+        5 => Level { label: "Improving", depth: 10, lines: 5, heat: 45.0 }
+        6 => Level { label: "Club player", depth: 11, lines: 4, heat: 28.0 }
+        7 => Level { label: "Strong club", depth: 12, lines: 3, heat: 15.0 }
+        8 => Level { label: "Expert", depth: 14, lines: 2, heat: 6.0 }
+        9 => Level { label: "Master", depth: 16, lines: 1, heat: 0.0 }
+        _ => Level { label: "Full strength", depth: 20, lines: 1, heat: 0.0 }
+    }
+}
+
+/// The move a player of this strength makes. `roll` is uniform in 0..1.
+pub fn pick(a: Analysis, lv: Level, roll: f64) -> Option<str> {
+    if a.lines.is_empty() || a.lines[0].moves.is_empty() { return .None }
+    let best = a.lines[0].score.cp()
+    let weights: Vec<f64> = []
+    let total: f64 = 0.0
+    for l in a.lines {
+        let loss = std.num.clamp(best - l.score.cp(), 0, 2000).to_f64()
+        // Even a beginner does not walk into mate in one when there is another move.
+        let suicidal = l.score == Score.Mate(-1) && !(a.lines[0].score == Score.Mate(-1))
+        let w: f64 = if lv.heat <= 0.0 || suicidal { 0.0 } else { std.f64.exp(0.0 - loss / lv.heat) }
+        weights.push(w)
+        total += w
+    }
+    let at = roll * total
+    for i in 0..weights.len() {
+        if weights[i] > 0.0 && at < weights[i] { return a.lines[i].moves.get_cloned(0) }
+        at -= weights[i]
+    }
+    a.lines[0].moves.get_cloned(0)
+}

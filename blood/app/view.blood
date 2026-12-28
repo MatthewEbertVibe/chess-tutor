@@ -1,0 +1,585 @@
+/// The window: the board on the left; tabs, the coach and everything else on the right.
+namespace tutor.app
+
+/// The least width of the right-hand column.
+priv const SIDE_W: f32 = 430.0
+priv const GAP: f32 = 18.0
+priv const MOVE_W: f32 = 160.0
+
+/// The board's side, in points, for this window.
+priv fn board_size(vp: ui.Size) -> f32 {
+    let room = std.num.min(vp.w - SIDE_W - GAP * 3.0 - 24.0, vp.h - GAP * 2.0 - 104.0)
+    std.f32.floor(std.num.max(room, 320.0) / 8.0) * 8.0
+}
+
+/// The width left for the right-hand column.
+priv fn side_width(vp: ui.Size) -> f32 { vp.w - board_size(vp) - 24.0 - GAP * 3.0 }
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    // `width` and `height`, unlike `vp`, have the page drawn again when the window is resized.
+    let size = board_size(ui.Size { w: v.width(), h: v.height() })
+    let root = v.style(ui.Style { bg: .Some(c.bg), color: .Some(c.text), pad: ui.Insets.all(GAP) })
+    v.row("root", ui.Box { h: .Fill, gap: GAP, style: root }) { mut v =>
+        v.key(.Left, ui.Mods {}, .Back)
+        v.key(.Right, ui.Mods {}, .Forward)
+        v.key(.Home, ui.Mods {}, .First)
+        v.key(.End, ui.Mods {}, .Last)
+        v.key(.Escape, ui.Mods {}, .CancelPromotion)
+        v.col("left", ui.Box { w: .Fixed(size + 24.0), h: .Fill, gap: 10.0 }) { mut v =>
+            a.draw_player(mut v, "far", !a.flipped)
+            v.row("table", ui.Box { gap: 10.0 }) { mut v =>
+                a.draw_eval_bar(mut v, size)
+                a.draw_board(mut v, size)
+            }
+            a.draw_player(mut v, "near", a.flipped)
+            a.draw_steps(mut v)
+        }
+        v.col("right", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+            a.draw_tabs(mut v)
+            v.col("page", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+                match a.tab {
+                    0 => a.draw_play(mut v)
+                    1 => a.draw_study(mut v)
+                    2 => a.draw_review(mut v)
+                    _ => a.draw_setup(mut v)
+                }
+            }
+            if a.tab < 3 { a.draw_coach(mut v) }
+        }
+    }
+}
+
+priv fn App.draw_player(a: App, mut v: ui.View<Msg>, key: str, black: bool) {
+    let c = palette()
+    let side = tutor.coach.side_name(black)
+    let g = a.game()
+    let name = match a.mode {
+        .Play => if black == a.student_black { "You" } else if a.engine_ready() { "Stockfish, level ${a.settings.level}" } else { side }
+        .Study => side
+        .Review => {
+            let who = g.tag(side)
+            let elo = g.tag("${side}Elo")
+            if who.is_empty() || who == "?" { side } else if elo.is_empty() { who } else { "$who ($elo)" }
+        }
+    }
+    // The clock this side was left with after its latest move.
+    let clock = ""
+    let n = g.at
+    while n > 0 {
+        if g.position_at(n - 1).black_to_move == black { clock = g.plies[n - 1].clock.clone(); break }
+        n -= 1
+    }
+    let turn = g.current().black_to_move == black && g.outcome() is .Playing
+    let dot = v.style(ui.Style { corners: .Circle, bg: .Some(if turn { c.accent } else { c.line }) })
+    let name_ink = ink(mut v, 13.5, .Medium, if turn { c.text } else { c.muted })
+    let clock_ink = ink(mut v, 13.0, .Plain, c.muted)
+    v.row(key, ui.Box { h: .Fixed(20.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: dot })
+        v.text("name", name, name_ink)
+        v.space()
+        if !clock.is_empty() { v.text("clock", clock, clock_ink) }
+    }
+}
+
+priv fn App.draw_steps(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    v.row("steps", ui.Box { gap: 6.0, align: .Center, pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        if a.promoting is .Some(_) {
+            let st = ink(mut v, 13.5, .Medium, c.text)
+            v.text("ask", "Promote to", st)
+            button(mut v, "q", "Queen", .Main, 0.0, .Promote(tutor.chess.QUEEN))
+            button(mut v, "r", "Rook", .Plain, 0.0, .Promote(tutor.chess.ROOK))
+            button(mut v, "b", "Bishop", .Plain, 0.0, .Promote(tutor.chess.BISHOP))
+            button(mut v, "n", "Knight", .Plain, 0.0, .Promote(tutor.chess.KNIGHT))
+            return
+        }
+        if a.drill.is_none() {
+            button(mut v, "first", "Start", .Plain, 58.0, .First)
+            button(mut v, "back", "Back", .Plain, 58.0, .Back)
+            button(mut v, "next", "Next", .Plain, 58.0, .Forward)
+            button(mut v, "last", "End", .Plain, 58.0, .Last)
+        }
+        v.space()
+        button(mut v, "flip", "Flip board", .Quiet, 0.0, .Flip)
+    }
+}
+
+priv fn App.draw_tabs(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    let each = (side_width(v.vp()) - 20.0) / 4.0
+    let bar = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(4.0) })
+    v.row("tabs", ui.Box { gap: 4.0, style: bar }) { mut v =>
+        for i in 0..4u64 {
+            let on = i == a.tab
+            let st = v.style(ui.Style {
+                radius: 6.0, bg: .Some(if on { c.raised } else { c.panel }), hover_bg: .Some(c.raised)
+                color: .Some(if on { c.text } else { c.muted }), pad: ui.Insets.xy(8.0, 6.0)
+                font: ui.Font { align: .Center, ..ui.Font.sized(13.5, ui.FACE_SEMIBOLD) }
+            })
+            v.button_box(TABS[i], TABS[i], .Fixed(each), .Fixed(32.0), st, .Tab(i))
+        }
+    }
+}
+
+/// What to say when a feature needs Stockfish and it is not there.
+priv fn App.draw_engine_note(a: App, mut v: ui.View<Msg>, need: str) {
+    let c = palette()
+    match a.engine {
+        .Ready(_) => ()
+        .Starting => body(mut v, "engine", "Starting Stockfish...", c.muted)
+        _ => v.col("engine", ui.Box { gap: 8.0 }) { mut v =>
+            body(mut v, "t", need, c.muted)
+            button(mut v, "go", "Connect Stockfish", .Main, 0.0, .Tab(3))
+        }
+    }
+}
+
+priv fn App.opening_name(a: App) -> str {
+    if a.book.opening_of(a.game()) is .Some(id) { a.book.openings[id].name.clone() } else { "" }
+}
+
+priv fn ending(g: tutor.chess.Game) -> str {
+    let black = g.current().black_to_move
+    match g.outcome() {
+        .Playing => ""
+        .Checkmate => "Checkmate. ${tutor.coach.side_name(!black)} wins."
+        .Stalemate => "Draw by stalemate."
+        .Material => "Draw: neither side has enough pieces to mate."
+        .FiftyMoves => "Draw by the fifty-move rule."
+        .Repetition => "Draw by repetition."
+    }
+}
+
+// Play
+
+priv fn App.draw_play(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    v.row("new", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        button(mut v, "white", "New game as White", .Plain, 0.0, .NewGame(false))
+        button(mut v, "black", "New game as Black", .Plain, 0.0, .NewGame(true))
+    }
+    let label = tutor.engine.level(a.settings.level).label
+    v.row("level", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        let st = ink(mut v, 13.5, .Medium, c.text)
+        button(mut v, "less", "-", .Plain, 34.0, .Weaker)
+        button(mut v, "more", "+", .Plain, 34.0, .Stronger)
+        v.text("name", "Level ${a.settings.level}: $label", st)
+        v.space()
+        button(mut v, "undo", "Take back", .Quiet, 0.0, .TakeBack)
+    }
+    a.draw_help(mut v)
+    a.draw_engine_note(mut v, "Connect Stockfish to play against it and have your moves graded. Until then you can move both sides.")
+    let over = ending(a.play)
+    if !over.is_empty() {
+        v.row("over", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            let st = ink(mut v, 15.0, .Strong, c.text)
+            v.text("t", over, st)
+            v.space()
+            button(mut v, "review", "Review game", .Main, 0.0, .ReviewThis)
+        }
+    }
+    a.draw_lines(mut v)
+    a.draw_moves(mut v)
+}
+
+priv const HELP: [str; 3] = ["Off", "Hints", "Show moves"]
+
+/// How much the coach gives away.
+priv fn App.draw_help(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    v.row("help", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        let st = ink(mut v, 13.5, .Medium, c.text)
+        v.text("t", "Coach", st)
+        let bar = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(3.0) })
+        v.row("pick", ui.Box { w: .Hug, gap: 3.0, style: bar }) { mut v =>
+            for i in 0..3u64 { button(mut v, HELP[i], HELP[i], if i == a.settings.help { .Main } else { .Quiet }, 0.0, .Help(i)) }
+        }
+    }
+}
+
+/// What the coach has to say about the position, with what the student can do about it.
+priv fn App.draw_tip(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    let t = a.tip
+    if a.held { body(mut v, "held", "Looking at your move...", c.muted); return }
+    if !t.said.is_empty() { body(mut v, "said", t.said, if t.grade is .Some(g) { grade_color(g) } else { c.text }) }
+    if !t.warning.is_empty() { body(mut v, "warning", t.warning, grade_color(.Blunder)) }
+    if a.paused {
+        if !t.plan.is_empty() { body(mut v, "cost", t.plan, c.text) }
+        v.row("again", ui.Box { gap: 8.0 }) { mut v =>
+            button(mut v, "back", "Take it back", .Main, 0.0, .TakeBack)
+            button(mut v, "on", "Keep it", .Plain, 0.0, .PlayOn)
+        }
+        return
+    }
+    if !t.plan.is_empty() {
+        body(mut v, "plan", t.plan, c.text)
+        if a.settings.help == 1 && a.hint < 2 { button(mut v, "more", if a.hint == 0 { "Which piece?" } else { "Show me the move" }, .Plain, 0.0, .MoreHint) }
+    } else if a.play.outcome() is .Playing && a.engine_ready() && a.play.at == a.play.plies.len() {
+        body(mut v, "wait", if a.thinking { "Your opponent is thinking..." } else { "Looking at the position..." }, c.muted)
+    }
+}
+
+/// The engine's best lines for the position on the board.
+priv fn App.draw_lines(a: App, mut v: ui.View<Msg>) {
+    if !a.shows_lines() { return }
+    let c = palette()
+    let p = a.current()
+    let .Some(now) = a.now() else { return }
+    v.col("lines", ui.Box { gap: 4.0 }) { mut v =>
+        for i in 0..std.num.min(now.lines.len(), 3) {
+            let l = now.lines[i]
+            let score = ink(mut v, 13.0, .Strong, if i == 0 { c.text } else { c.muted })
+            let line = ink(mut v, 13.0, .Plain, if i == 0 { c.text } else { c.muted })
+            v.row_ix(i, ui.Box { gap: 8.0, h: .Fixed(19.0), align: .Center }) { mut v =>
+                v.text_box("score", l.score.text(p.black_to_move), .Fixed(48.0), .Fixed(18.0), score)
+                v.text_box("moves", tutor.coach.line_text(p, l.moves, 7), .Fill, .Fixed(18.0), line)
+            }
+        }
+    }
+}
+
+/// The moves of the game on the board, with their grades.
+priv fn App.draw_moves(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    let g = a.game()
+    let name = a.opening_name()
+    if !name.is_empty() { body(mut v, "opening", name, c.muted) }
+    let box = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(8.0) })
+    v.scroll("moves", ui.Box { h: .Fill, style: box }) { mut v =>
+        if g.plies.is_empty() { body(mut v, "none", "Moves appear here. Click a piece, then a square, or drag it.", c.muted) }
+        let offset: u64 = if g.start.black_to_move { 1 } else { 0 }
+        let rows = (g.plies.len() + offset + 1) / 2
+        let number = ink(mut v, 12.5, .Plain, c.muted)
+        for r in 0..rows {
+            v.row_ix(r, ui.Box { gap: 4.0, align: .Center, h: .Fixed(27.0) }) { mut v =>
+                v.text_box("n", "${g.start.fullmove + r}.", .Fixed(34.0), .Fixed(18.0), number)
+                for side in 0..2u64 {
+                    let at = r * 2 + side
+                    if at < offset || at - offset >= g.plies.len() { v.spacer(if side == 0 { "w" } else { "b" }, .Fixed(MOVE_W), .Fill); continue }
+                    let i = at - offset
+                    a.draw_move(mut v, if side == 0 { "w" } else { "b" }, i)
+                }
+            }
+        }
+    }
+}
+
+priv fn App.draw_move(a: App, mut v: ui.View<Msg>, key: str, i: u64) {
+    let c = palette()
+    let g = a.game()
+    let here = g.at == i + 1
+    let color = c.text
+    let mark = ""
+    if i < a.verdicts.len() {
+        if a.verdicts[i] is .Some(x) {
+            if x.grade.is_error() || x.grade is .Book { color = grade_color(x.grade) }
+            mark = x.grade.mark()
+        }
+    }
+    let st = v.style(ui.Style {
+        radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), color: .Some(color), font: ui.Font.sized(13.5, ui.FACE_MEDIUM)
+        bg: .Some(if here { c.line } else { c.panel }), hover_bg: .Some(c.raised)
+    })
+    v.button_box(key, "${g.plies[i].san}$mark", .Fixed(MOVE_W), .Fixed(26.0), st, .Go(i + 1))
+}
+
+// Openings
+
+priv fn App.draw_study(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    let .Some(id) = a.opening else {
+        field(mut v, "search", "Search ${a.book.openings.len()} openings by name or ECO code", a.search) { move x => .Search(x) }
+        let list = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(6.0) })
+        v.scroll("list", ui.Box { h: .Fill, gap: 2.0, style: list }) { mut v =>
+            if a.found.is_empty() { body(mut v, "none", "No opening matches that search.", c.muted) }
+            for i in 0..a.found.len() {
+                let op = a.book.openings[a.found[i]]
+                row_button(mut v, i, "${op.eco}  ${op.name}", op.pgn, .Open(a.found[i]))
+            }
+        }
+        return
+    }
+    let op = a.book.openings[id]
+    v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        button(mut v, "close", "All openings", .Plain, 0.0, .CloseOpening)
+        v.space()
+        if a.drill.is_some() { button(mut v, "stop", "Stop practising", .Quiet, 0.0, .StopDrill) }
+    }
+    heading(mut v, "name", "${op.eco}  ${op.name}")
+    if a.drill is .Some(d) {
+        let total = d.line.plies.len()
+        let side = tutor.coach.side_name(d.black)
+        if a.drill_done() {
+            body(mut v, "done", if d.slips == 0 { "Line complete with no slips." } else { "Line complete with ${d.slips} ${if d.slips == 1 { "slip" } else { "slips" }}." }, c.text)
+            v.row("again", ui.Box { gap: 8.0 }) { mut v =>
+                button(mut v, "same", "Practise again", .Main, 0.0, .Drill(d.black))
+                button(mut v, "other", "Play the other side", .Plain, 0.0, .Drill(!d.black))
+            }
+        } else {
+            body(mut v, "due", "Play $side's next move from memory. Move ${a.study.at / 2 + 1} of ${(total + 1) / 2}.", c.text)
+            if !d.note.is_empty() { body(mut v, "note", d.note, grade_color(.Mistake)) }
+        }
+        a.draw_moves(mut v)
+        return
+    }
+    v.row("drill", ui.Box { gap: 8.0 }) { mut v =>
+        button(mut v, "white", "Practise as White", .Main, 0.0, .Drill(false))
+        button(mut v, "black", "Practise as Black", .Main, 0.0, .Drill(true))
+    }
+    let p = a.current()
+    let moves = a.book.moves(p)
+    if !moves.is_empty() {
+        body(mut v, "nexthead", "Book moves from here", c.muted)
+        let list = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(6.0) })
+        v.scroll("next", ui.Box { h: .Fixed(std.num.min(moves.len(), 4).to_f32() * 46.0 + 12.0), gap: 2.0, style: list }) { mut v =>
+            for i in 0..moves.len() {
+                let named = if a.book.name_of(p.play(moves[i].move_)) is .Some(n) { a.book.openings[n].name.clone() } else { "" }
+                let lines = "${moves[i].weight} ${if moves[i].weight == 1 { "line" } else { "lines" }}"
+                row_button(mut v, i, moves[i].san, if named.is_empty() { lines } else { "$named, $lines" }, .Follow(i))
+            }
+        }
+    }
+    a.draw_moves(mut v)
+}
+
+/// A two-line row that does something when clicked.
+priv fn row_button(mut v: ui.View<Msg>, ix: u64, title: str, detail: str, move msg: Msg) {
+    let c = palette()
+    let st = v.style(ui.Style { radius: 6.0, pad: ui.Insets.xy(10.0, 5.0), bg: .Some(c.panel), hover_bg: .Some(c.raised) })
+    let top = ink(mut v, 13.5, .Medium, c.text)
+    let low = ink(mut v, 12.0, .Plain, c.muted)
+    v.col_ix(ix, ui.Box { h: .Fixed(44.0), gap: 1.0, style: st }) { mut v =>
+        v.on_click(msg)
+        v.text_box("title", title, .Fill, .Fixed(18.0), top)
+        v.text_box("detail", detail, .Fill, .Fixed(16.0), low)
+    }
+}
+
+// Review
+
+priv fn App.draw_review(a: App, mut v: ui.View<Msg>) {
+    if a.reviewing { a.draw_report(mut v); return }
+    let c = palette()
+    v.row("who", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        v.key(.Enter, ui.Mods {}, .Fetch)
+        field(mut v, "user", "chess.com username", a.user) { move x => .User(x) }
+        button(mut v, "get", "Get games", .Main, 100.0, .Fetch)
+    }
+    v.row("pgn", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        button(mut v, "paste", "Paste a PGN", .Plain, 0.0, .Paste)
+        body(mut v, "hint", "Or copy any game's PGN, then press this.", c.muted)
+    }
+    if !a.review_note.is_empty() { body(mut v, "note", a.review_note, grade_color(.Mistake)) }
+    if a.fetching { body(mut v, "wait", "Asking chess.com...", c.muted) }
+    if a.months.is_empty() { return }
+    v.row("month", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        let st = ink(mut v, 13.5, .Medium, c.text)
+        v.text("name", "${a.entries.len()} games in ${tutor.chesscom.month_name(a.months[a.month])}", st)
+        v.space()
+        if a.month > 0 { button(mut v, "newer", "Newer", .Plain, 0.0, .Newer) }
+        if a.month + 1 < a.months.len() { button(mut v, "older", "Older", .Plain, 0.0, .Older) }
+    }
+    let list = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(6.0) })
+    v.scroll("games", ui.Box { h: .Fill, gap: 2.0, style: list }) { mut v =>
+        for i in 0..a.entries.len() {
+            let e = a.entries[i]
+            row_button(mut v, i, "${e.white} (${e.white_rating}) vs ${e.black} (${e.black_rating})", "${outcome_for(e, a.settings.user)}, ${e.speed}, ${day(e.ended)}", .Load(i))
+        }
+    }
+}
+
+/// The result as the player sees it.
+priv fn outcome_for(e: tutor.chesscom.Entry, user: str) -> str {
+    if e.result == "1/2-1/2" { return "Draw" }
+    let white = std.text.ascii_lower_str(e.white) == std.text.ascii_lower_str(user)
+    if white == (e.result == "1-0") { "Won" } else { "Lost" }
+}
+
+/// `2026-11-03` from seconds since 1970, in UTC.
+pub fn day(seconds: u64) -> str {
+    // Howard Hinnant's civil-from-days, for dates after 1970.
+    let z = seconds / 86400 + 719468
+    let era = z / 146097
+    let doe = z % 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = yoe + era * 400 + (if m <= 2 { 1 } else { 0 })
+    "$y-${if m < 10 { "0" } else { "" }}$m-${if d < 10 { "0" } else { "" }}$d"
+}
+
+priv fn App.draw_report(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        button(mut v, "close", "All games", .Plain, 0.0, .CloseReview)
+        v.space()
+        if a.next_error().is_some() {
+            button(mut v, "next", "Next mistake", .Plain, 0.0, .NextError)
+            if a.retry.is_none() { button(mut v, "retry", "Fix my mistakes", .Main, 0.0, .Retry) }
+        } else if a.progress() >= 1.0 {
+            let st = ink(mut v, 13.0, .Plain, c.muted)
+            v.text("clean", "No mistakes or blunders", st)
+        }
+    }
+    a.draw_engine_note(mut v, "Connect Stockfish to grade this game.")
+    if a.retry is .Some(r) {
+        let st = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(12.0) })
+        v.col("retry", ui.Box { gap: 10.0, style: st }) { mut v =>
+            body(mut v, "note", r.note, if r.done { grade_color(.Best) } else { c.text })
+            v.row("do", ui.Box { gap: 8.0 }) { mut v =>
+                if r.done { button(mut v, "next", "Next one", .Main, 0.0, .RetryNext) } else { button(mut v, "show", "Show me", .Plain, 0.0, .RetryShow); button(mut v, "skip", "Skip", .Plain, 0.0, .RetryNext) }
+                button(mut v, "stop", "Done", .Quiet, 0.0, .RetryStop)
+            }
+        }
+    }
+    if a.progress() < 1.0 && a.engine_ready() {
+        v.row("progress", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            let st = ink(mut v, 12.5, .Plain, c.muted)
+            v.text("t", "Analysing ${(a.progress() * 100.0).to_u64()}%", st)
+            let track = v.style(ui.Style { corners: .Circle, bg: .Some(c.line) })
+            let done = v.style(ui.Style { corners: .Circle, bg: .Some(c.accent) })
+            let w = side_width(v.vp()) - 110.0
+            v.stack("bar", ui.Box { w: .Fixed(w), h: .Fixed(6.0), style: track }) { mut v =>
+                v.rect("done", ui.Box { w: .Fixed(w * a.progress()), h: .Fixed(6.0), style: done })
+            }
+        }
+    }
+    a.draw_score(mut v)
+    a.draw_graph(mut v)
+    a.draw_lines(mut v)
+    a.draw_moves(mut v)
+}
+
+/// Each side's accuracy and errors.
+priv fn App.draw_score(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    let quiet = ink(mut v, 12.5, .Plain, c.muted)
+    let strong = ink(mut v, 13.0, .Medium, c.text)
+    v.col("score", ui.Box { gap: 3.0 }) { mut v =>
+        for i in 0..2u64 {
+            let black = i == 1
+            let acc = if a.accuracy(black) is .Some(x) { "${(x + 0.5).to_u64()}% accuracy" } else { "" }
+            v.row_ix(i, ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                v.text_box("side", tutor.coach.side_name(black), .Fixed(44.0), .Fixed(18.0), strong)
+                v.text_box("acc", acc, .Fixed(106.0), .Fixed(18.0), quiet)
+                for g in [tutor.coach.Grade.Inaccuracy, tutor.coach.Grade.Mistake, tutor.coach.Grade.Blunder] {
+                    let n = a.count(black, g)
+                    let word = match g { .Inaccuracy => "inaccurate", .Mistake => if n == 1 { "mistake" } else { "mistakes" }, _ => if n == 1 { "blunder" } else { "blunders" } }
+                    let st = ink(mut v, 12.5, .Medium, if n > 0 { grade_color(g) } else { c.muted })
+                    v.text(word, "$n $word", st)
+                }
+            }
+        }
+    }
+}
+
+/// White's winning chances through the game.
+priv fn App.draw_graph(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    let g = a.game()
+    let n = g.plies.len()
+    if n < 2 { return }
+    let points: Vec<(f32, f32)> = []
+    // A canvas holds 256 strokes, so a very long game is thinned.
+    let stride = n / 240 + 1
+    let i: u64 = 0
+    while i <= n {
+        let p = g.position_at(i)
+        if a.share_at(p) is .Some(white) { points.push((i.to_f32() / n.to_f32(), 1.0 - white)) }
+        i += stride
+    }
+    let size = ui.Size { w: side_width(v.vp()), h: 56.0 }
+    let at = g.at.to_f32() / n.to_f32()
+    let st = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0 })
+    v.stack("graph", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: st }) { mut v =>
+        v.canvas("line", size) { mut k, _ =>
+            k.line(graph_point(size, 0.0, 0.5), graph_point(size, 1.0, 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: c.line })
+            k.line(graph_point(size, at, 0.0), graph_point(size, at, 1.0), ui.canvas.StrokeStyle { width: 1.5, ink: c.glow })
+            for j in 1..points.len() {
+                k.line(graph_point(size, points[j - 1].0, points[j - 1].1), graph_point(size, points[j].0, points[j].1), ui.canvas.StrokeStyle { width: 2.0, ink: hex(0xECE7DB), caps: ui.CAP_ROUND })
+            }
+        }
+        v.on_input { move e =>
+            match e.kind {
+                .Down { .. } => .Send(.Go((std.num.clamp((e.x - 6.0) / (e.rect.w - 12.0), 0.0, 1.0) * n.to_f32() + 0.5).to_u64()))
+                _ => .Pass
+            }
+        }
+    }
+}
+
+/// Where a point of the graph, given as fractions, falls in its box.
+priv fn graph_point(size: ui.Size, x: f32, y: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(6.0 + x * (size.w - 12.0), 5.0 + y * (size.h - 10.0))
+}
+
+// Setup
+
+priv fn App.draw_setup(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    heading(mut v, "sf", "Stockfish")
+    match a.engine {
+        .Ready(name) => body(mut v, "state", "Connected: $name", grade_color(.Best))
+        .Starting => body(mut v, "state", "Starting...", c.muted)
+        .Missing => body(mut v, "state", "Not connected.", c.muted)
+        .Failed(why) => body(mut v, "state", why, grade_color(.Blunder))
+    }
+    if !a.setup_note.is_empty() { body(mut v, "note", a.setup_note, grade_color(.Mistake)) }
+    v.row("path", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        v.key(.Enter, ui.Mods {}, .Connect)
+        field(mut v, "file", "Path to the Stockfish program", a.engine_path) { move x => .Path(x) }
+        button(mut v, "go", "Connect", .Main, 90.0, .Connect)
+    }
+    v.row("get", ui.Box { gap: 8.0 }) { mut v =>
+        button(mut v, "find", "Find it for me", .Plain, 0.0, .FindEngine)
+        if a.can_install { button(mut v, "install", if a.installing { "Downloading..." } else { "Download Stockfish 19 (78 MB)" }, .Plain, 0.0, .Install) }
+    }
+    v.spacer("gap", .Fill, .Fixed(10.0))
+    heading(mut v, "co", "While you play")
+    toggle(mut v, "hints", "Show Stockfish's lines", a.hints, .ToggleHints)
+    toggle(mut v, "auto", "Claude explains my mistakes", a.settings.explain_mistakes, .ToggleAuto)
+    v.spacer("gap2", .Fill, .Fixed(10.0))
+    heading(mut v, "cl", "Claude")
+    if a.coach_route == "not connected" {
+        body(mut v, "route", "Not connected. Install Claude Code from claude.com/claude-code and sign in, or set ANTHROPIC_API_KEY, then restart this app.", c.muted)
+    } else {
+        body(mut v, "route", "Connected through ${a.coach_route}. Your question, the position and Stockfish's lines are sent to Claude when you ask for an explanation.", c.muted)
+    }
+}
+
+// The coach
+
+priv fn App.draw_coach(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    let st = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(12.0) })
+    v.col("coach", ui.Box { gap: 10.0, style: st }) { mut v =>
+        let coaching = a.mode == .Play && a.settings.help > 0 && a.engine_ready()
+        if coaching && a.play.outcome() is .Playing && a.play.at == a.play.plies.len() {
+            v.col("tip", ui.Box { gap: 6.0 }) { mut v => a.draw_tip(mut v) }
+        }
+        v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            let name = ink(mut v, 14.0, .Strong, c.text)
+            v.text("name", "Ask Claude", name)
+            v.space()
+            button(mut v, "explain", if a.mode == .Play { if a.settings.help == 2 { "Explain more" } else { "Give me a hint" } } else if a.retry.is_some() { if a.shows_lines() { "Explain this position" } else { "Give me a hint" } } else if a.game().at == 0 { "Explain this position" } else { "Explain this move" }, .Main, 0.0, .Explain)
+        }
+        if a.asking || !a.coach_text.is_empty() {
+            v.scroll("said", ui.Box { h: .Fixed(if a.mode == .Play { 104.0 } else { 150.0 }), gap: 6.0 }) { mut v =>
+                let title = ink(mut v, 13.0, .Strong, c.glow)
+                v.text("title", a.coach_title, title)
+                if a.asking { body(mut v, "wait", "Thinking...", c.muted) } else {
+                    body(mut v, "text", a.coach_text, if a.coach_failed { grade_color(.Mistake) } else { c.text })
+                }
+            }
+        }
+        v.row("ask", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.key(.Enter, ui.Mods {}, .Send)
+            field(mut v, "q", "Ask about this position", a.question) { move x => .Ask(x) }
+            button(mut v, "send", "Ask", .Plain, 56.0, .Send)
+        }
+    }
+}

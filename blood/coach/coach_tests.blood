@@ -1,0 +1,34 @@
+namespace tutor.coach
+
+priv fn scored(cp: i64, best: str) -> tutor.engine.Analysis {
+    tutor.engine.Analysis { depth: 12, lines: [tutor.engine.Line { score: .Cp(cp), moves: [best.clone()] }] }
+}
+
+test "moves are graded by the winning chances they lose" {
+    let p = tutor.chess.Position.start()
+    let m = p.from_san("f3") ?? return
+    let e4 = p.from_san("e4") ?? return
+    assert judge(p, m, scored(30, "e2e4"), scored(80, "e7e5"), false).grade == Grade.Inaccuracy
+    assert judge(p, m, scored(30, "e2e4"), scored(500, "e7e5"), false).grade == Grade.Blunder
+    assert judge(p, e4, scored(30, "e2e4"), scored(-20, "e7e5"), false).grade == Grade.Best
+    assert judge(p, e4, scored(30, "e2e4"), scored(-20, "e7e5"), true).grade == Grade.Book
+}
+
+test "delivering mate is best even with no engine line after it" {
+    let g = tutor.chess.Game.from_pgn("1. f3 e5 2. g4 Qh4#")?
+    let v = judge(g.position_at(3), g.plies[3].move_, scored(100, "d8h4"), tutor.engine.Analysis {}, false)
+    assert v.grade == Grade.Best
+    assert accuracy(0.0) > 99.0
+    assert accuracy(60.0) < 10.0
+}
+
+test "Claude is given the facts and the question" {
+    let g = tutor.chess.Game.from_pgn("1. e4 e5 2. Qh5 Nf6")?
+    g.at = 4
+    let f = Facts { game: g, student_black: .Some(false), now: .Some(scored(-40, "h5e5")), opening: "C20 King's Pawn Game" }
+    let t = f.text("What now?")
+    assert t.contains("Last move: 2... Nf6 by Black")
+    assert t.contains("White queen on h5 is attacked and undefended")
+    assert t.contains("-0.40  3. Qxe5+")
+    assert t.ends_with("What now?")
+}

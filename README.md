@@ -6,6 +6,8 @@ Chess Tutor is a local [MCP](https://modelcontextprotocol.io) server. It keeps t
 
 ![Chess Tutor: the board, coach panel, opening book and move list](docs/images/board.jpg)
 
+> **Windows desktop app:** [`blood/`](blood/README.md) holds a second version of this tutor, a native window written in the Blood language, with chess.com game review.
+
 ## Features
 
 - **A coach that's watching.** Make a move on the board and Claude sees it straight away, with Stockfish's review attached. It can coach you step by step (your move, then your opponent's), comment once per turn after your opponent replies, speak up only for mistakes, or stay quiet until you ask.

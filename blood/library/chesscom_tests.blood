@@ -1,0 +1,37 @@
+namespace tutor.chesscom
+
+priv const MONTH: str = r#"{"games":[
+{"url":"https://www.chess.com/game/live/1","pgn":"[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[White \"ann\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n1. e4 {[%clk 0:09:58.1]} 1... e5 {[%clk 0:09:57]} 2. Bc4 {[%clk 0:09:50]} 2... Nc6 {[%clk 0:09:40]} 3. Qh5 {[%clk 0:09:30]} 3... Nf6 {[%clk 0:09:20]} 4. Qxf7# {[%clk 0:09:10]} 1-0\n","time_control":"600","end_time":1700000000,"rated":true,"time_class":"rapid","rules":"chess","white":{"rating":812,"result":"win","username":"ann"},"black":{"rating":790,"result":"checkmated","username":"Bob"}},
+{"url":"https://www.chess.com/game/live/2","pgn":"1. d4 *","end_time":1700000100,"time_class":"blitz","rules":"chess960","white":{"rating":1,"result":"win","username":"ann"},"black":{"rating":1,"result":"resigned","username":"c"}},
+{"url":"https://www.chess.com/game/daily/3","pgn":"1. d4 d5 1/2-1/2","end_time":1700000200,"time_class":"daily","rules":"chess","white":{"rating":900,"result":"agreed","username":"dee"},"black":{"rating":905,"result":"agreed","username":"ann"}}
+]}"#
+
+test "a month of games lists newest first and leaves out variants" {
+    let g = read_games(MONTH)?
+    assert g.len() == 2
+    assert g[0].result == "1/2-1/2" && g[0].speed == "daily"
+    assert g[1].white == "ann" && g[1].black_rating == 790 && g[1].result == "1-0"
+    let played = tutor.chess.Game.from_pgn(g[1].pgn)?
+    assert played.plies.len() == 7
+    assert played.plies[0].clock == "0:09:58.1"
+    assert played.position_at(7).outcome() == tutor.chess.Outcome.Checkmate
+}
+
+test "archives come newest first and stay on chess.com" {
+    let a = read_archives(r#"{"archives":["https://api.chess.com/pub/player/ann/games/2026/10","https://evil.example/x","https://api.chess.com/pub/player/ann/games/2026/11"]}"#)?
+    assert a.len() == 2
+    assert month_name(a[0]) == "2026/11"
+    assert (try read_archives("<html>")).is_err()
+}
+
+test "only a plain username reaches an address" {
+    assert valid_user("Magnus_Carlsen-1")
+    assert !valid_user("a/../b")
+    assert !valid_user("")
+    assert archives_url("AnN") == "https://api.chess.com/pub/player/ann/games/archives"
+}
+
+test "curl's status line splits from the body" {
+    assert tutor.web.split_status("{\"a\":1}\n200") == ("{\"a\":1}", 200)
+    assert tutor.web.explain("curl: (6) Could not resolve host: x\n") == "Could not resolve host: x"
+}

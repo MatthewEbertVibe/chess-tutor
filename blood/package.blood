@@ -1,0 +1,22 @@
+/// Chess Tutor: a native desktop chess coach. Stockfish analyses, Claude explains.
+Package {
+    name: "tutor"
+    version: "0.1.0"
+    entry: "tutor.main"
+    toolchain: "0.0.25"
+    windows: Windows {
+        icon: "assets/tutor.ico"
+        product: "Chess Tutor"
+        description: "Chess Tutor"
+    }
+    deps: [
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "svg", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    // A window program: Windows opens no console beside it.
+    ffi: Ffi {
+        windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+    }
+}

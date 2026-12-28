@@ -1,0 +1,179 @@
+/// Asking Claude. The Claude Code program is used when it is installed, so the student's own Claude
+/// login pays for it; otherwise an `ANTHROPIC_API_KEY` reaches the Messages API.
+namespace tutor.coach
+
+pub enum Job {
+    /// Replaces any question still being answered.
+    Ask { seq: u64, prompt: str }
+    Quit
+}
+
+pub enum News { Answer { seq: u64, text: str }, Failed { seq: u64, why: str } }
+
+pub struct NoAnswer { pub why: str }
+
+/// How Claude is reached on this computer.
+pub enum Route {
+    /// A native Claude Code program.
+    Program(str)
+    /// A Claude Code batch file, as a ready shell command.
+    Script(std.sys.Command)
+    /// The Messages API, with this key.
+    Api(str)
+    Nowhere
+}
+
+priv const API_MODEL: str = "claude-opus-5-6"
+priv const ANSWER_NS: u64 = 180_000_000_000
+/// Claude Code without tools, saved sessions or MCP servers: only a question and an answer.
+priv const FLAGS: [str; 9] = ["-p", "--output-format", "text", "--effort", "low", "--strict-mcp-config", "--no-session-persistence", "--tools", ""]
+
+pub fn route() -> Route needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.which("claude", .BinaryOnly) is .Some(p) { return .Program(p) }
+    if std.sys.home_dir() is .Some(home) {
+        // The native installer's folder, which a fresh install may not have on PATH yet.
+        let p = std.path.join(home, if std.os.target() is .Windows { ".local/bin/claude.exe" } else { ".local/bin/claude" })
+        if std.sys.Fs.exists(p) ?? false { return .Program(p) }
+    }
+    // npm installs `claude.cmd`, which Windows runs only through its shell.
+    if std.os.target() is .Windows && std.sys.which("claude", .AllowScripts).is_some() {
+        let line = "claude"
+        for a in FLAGS { line.push(if a.is_empty() { " \"\"" } else { " $a" }) }
+        return .Script(std.sys.shell_command("$line --system-prompt \"$SYSTEM\""))
+    }
+    if std.sys.Env.var("ANTHROPIC_API_KEY") is .Some(key) { if !key.trim().is_empty() { return .Api(key.trim()) } }
+    .Nowhere
+}
+
+pub fn Route.label(r: Route) -> str {
+    match r {
+        .Program(_) | .Script(_) => "Claude Code"
+        .Api(_) => "Claude API"
+        .Nowhere => "not connected"
+    }
+}
+
+/// Answers questions through `r` until `Quit`. `work_dir` is a folder of the app's own, so Claude Code does not
+/// pick up instructions from wherever the app was started.
+pub fn serve(jobs: std.sync.Channel<Job>, news: std.sync.Channel<News>, r: Route, work_dir: str) needs { std.sys.Process } {
+    let held: Option<Job> = .None
+    loop {
+        let job = std.mem.take(mut held)
+        if job.is_none() { job = jobs.recv_timeout(500_000_000).ok() }
+        let .Some(.Ask { seq, prompt }) = job else {
+            if job is .Some(.Quit) { return }
+            continue
+        }
+        try {
+            let text = answer(r, prompt, work_dir, jobs, mut held)?
+            if held.is_none() { let _ = news.send(.Answer { seq, text }) }
+        } catch {
+            NoAnswer { why } => if held.is_none() { let _ = news.send(.Failed { seq, why }) }
+        }
+    }
+}
+
+priv fn answer(r: Route, prompt: str, work_dir: str, jobs: std.sync.Channel<Job>, mut held: Option<Job>) -> str needs { std.sys.Process } fails { NoAnswer } {
+    let cmd: std.sys.Command = match r {
+        .Program(path) => {
+            let c = std.sys.command(path)
+            for a in FLAGS { std.sys.arg(mut c, a) }
+            std.sys.arg(mut c, "--system-prompt")
+            std.sys.arg(mut c, SYSTEM)
+            c
+        }
+        .Script(c) => c.clone()
+        .Api(_) => {
+            let c = tutor.web.curl(170)
+            // The key and the question travel on stdin, so neither shows in the process list.
+            for a in ["--write-out", "\n%{http_code}", "--config", "-"] { std.sys.arg(mut c, a) }
+            c
+        }
+        .Nowhere => fail NoAnswer { why: "Claude is not connected. Install Claude Code from claude.com/claude-code and sign in, or set ANTHROPIC_API_KEY, then ask again." }
+    }
+    std.sys.in_dir(mut cmd, work_dir)
+    let input = if r is .Api(key) { api_request(key, prompt) } else { prompt.clone() }
+    let (out, ok) = converse(cmd, input, jobs, mut held)?
+    if held.is_some() { return "" }
+    if r is .Api(_) {
+        if !ok { fail NoAnswer { why: "The Claude API could not be reached: ${tutor.web.explain(out)}" } }
+        let (body, status) = tutor.web.split_status(out)
+        return read_api(body, status)?
+    }
+    let text = out.trim()
+    if !ok && text.contains("/login") { fail NoAnswer { why: "Claude Code is not signed in. Open a terminal, run claude, sign in, then ask again." } }
+    if !ok { fail NoAnswer { why: if text.is_empty() { "Claude Code stopped without an answer." } else { "Claude Code: $text" } } }
+    if text.is_empty() { fail NoAnswer { why: "Claude sent an empty answer." } }
+    text
+}
+
+/// Feeds a program its input and collects its output, giving up when a newer job arrives.
+priv fn converse(cmd: std.sys.Command, input: str, jobs: std.sync.Channel<Job>, mut held: Option<Job>) -> (str, bool) needs { std.sys.Process } fails { NoAnswer } {
+    let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())? } catch {
+        std.sys.IoError { kind, .. } => fail NoAnswer { why: "Could not start ${cmd.program} ($kind)." }
+    }
+    let out = std.bytes.Bytes.new()
+    let waited: u64 = 0
+    let done = try {
+        child.write_all(input)?
+        child.close_stdin()
+        let ended = false
+        while !ended && waited < ANSWER_NS {
+            if jobs.try_recv().ok() is .Some(newer) { held = .Some(newer.clone()); break }
+            let n = try { child.read_stdout_within(mut out, 100_000_000)? } catch {
+                std.sys.IoError { kind, .. } if kind == .TimedOut => { waited += 100_000_000; 1 }
+                _ => ?
+            }
+            ended = n == 0
+        }
+        ended
+    } catch { std.sys.IoError { .. } => true }
+    let text = std.text.from_utf8_lossy(out.view_of())
+    if !done {
+        child.abort()
+        if held.is_some() { return ("", false) }
+        fail NoAnswer { why: "Claude took too long to answer." }
+    }
+    try {
+        let end = child.close()?
+        let ok = end.status is .Code(0)
+        // A failed program explains itself on either stream.
+        (if ok { text } else { "$text\n${end.stderr}".trim() }, ok)
+    } catch { std.sys.IoError { .. } => (text, false) }
+}
+
+/// A curl config that posts one question.
+pub fn api_request(key: str, prompt: str) -> str {
+    let q = std.json.encode(prompt)
+    let sys = std.json.encode(SYSTEM)
+    let body = "{\"model\":\"$API_MODEL\",\"max_tokens\":16000,\"output_config\":{\"effort\":\"low\"},\"fallbacks\":\"default\",\"system\":$sys,\"messages\":[{\"role\":\"user\",\"content\":$q}]}"
+    let out = "url = \"https://api.anthropic.com/v1/messages\"\n"
+    for h in ["content-type: application/json", "anthropic-version: 2026-10-21", "anthropic-beta: server-side-fallback-2026-07-01", "x-api-key: $key"] {
+        out.push("header = ${config_quote(h)}\n")
+    }
+    out.push("data-raw = ${config_quote(body)}\n")
+    out
+}
+
+priv fn config_quote(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+
+pub fn read_api(body: str, status: u64) -> str fails { NoAnswer } {
+    try {
+        let c = std.json.Cursor.new(body)
+        if status != 200 {
+            let why = c.field("error")?.str_or("message", "no reason given")?
+            fail NoAnswer { why: "The Claude API answered $status: $why" }
+        }
+        if c.str_or("stop_reason", "")? == "refusal" { fail NoAnswer { why: "Claude declined to answer that." } }
+        let text = ""
+        let blocks = c.field("content")?
+        while blocks.next_elem()? is .Some(b) {
+            if b.str_or("type", "")? == "text" { text.push(b.str_or("text", "")?) }
+        }
+        if text.trim().is_empty() { fail NoAnswer { why: "Claude sent an empty answer." } }
+        text.trim()
+    } catch {
+        std.json.Bad { .. } => fail NoAnswer { why: "The Claude API answered $status with something this app cannot read." }
+        _ => ?
+    }
+}

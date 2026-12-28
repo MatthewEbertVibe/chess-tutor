@@ -1,0 +1,194 @@
+/// Coaching that needs no network: what is in danger, what a move is for, and why one was bad. The
+/// rules of chess and Stockfish's lines supply every fact here.
+namespace tutor.coach
+
+/// A capture that wins material.
+@derive(Copy)
+pub struct Threat { pub move_: tutor.chess.Move, pub gain: u64 }
+
+/// What a move is for: `why` completes "it ...", and `nudge` points at the idea without naming the move.
+pub struct Idea { pub why: str, pub nudge: str }
+
+/// What the side to move wins by starting a capture on `sq`, when both sides may stop at any point.
+pub fn win_on(p: tutor.chess.Position, sq: u8) -> u64 {
+    let m = cheapest_capture(p, sq) ?? return 0
+    capture_gain(p, m)
+}
+
+/// What one capture wins once the other side has taken back as best it can.
+priv fn capture_gain(p: tutor.chess.Position, m: tutor.chess.Move) -> u64 {
+    let taken = value(tutor.chess.kind_of(p.at(m.to)))
+    let lost = win_on(p.play(m), m.to)
+    if taken > lost { taken - lost } else { 0 }
+}
+
+priv fn cheapest_capture(p: tutor.chess.Position, sq: u8) -> Option<tutor.chess.Move> {
+    if p.at(sq) == tutor.chess.EMPTY { return .None }
+    let best: Option<tutor.chess.Move> = .None
+    let price: u64 = 1000
+    for from in p.attackers(sq, p.black_to_move) {
+        let cost = value(tutor.chess.kind_of(p.at(from)))
+        if cost >= price { continue }
+        let ms: Vec<tutor.chess.Move> = []
+        p.moves_from(from, mut ms)
+        for m in ms { if m.to == sq { best = .Some(m); price = cost; break } }
+    }
+    best
+}
+
+/// The same position with the other side to move, or `.None` when that side's king could be taken.
+priv fn passed(p: tutor.chess.Position) -> Option<tutor.chess.Position> {
+    if p.in_check() { return .None }
+    let q = p
+    q.black_to_move = !p.black_to_move
+    q.ep = tutor.chess.NO_SQ
+    .Some(q)
+}
+
+/// Captures that would win material for the side to move, dearest first, one for each target.
+pub fn wins(p: tutor.chess.Position) -> Vec<Threat> {
+    let out: Vec<Threat> = []
+    for i in 0..64u64 {
+        let piece = p.cells[i]
+        if piece == tutor.chess.EMPTY || tutor.chess.is_black(piece) == p.black_to_move { continue }
+        if cheapest_capture(p, i.to_u8()) is .Some(m) {
+            let gain = capture_gain(p, m)
+            if gain > 0 { out.push(Threat { move_: m, gain }) }
+        }
+    }
+    out.sort_by { x, y => y.gain.cmp(x.gain) }
+    out
+}
+
+/// What the side not to move is threatening to take.
+pub fn threats(p: tutor.chess.Position) -> Vec<Threat> {
+    if passed(p) is .Some(q) { wins(q) } else { [] }
+}
+
+/// A move that would mate at once if the side to move did nothing.
+pub fn mate_threat(p: tutor.chess.Position) -> Option<tutor.chess.Move> {
+    let .Some(q) = passed(p) else { return .None }
+    for m in q.legal_moves() {
+        let r = q.play(m)
+        if r.in_check() && r.outcome() == tutor.chess.Outcome.Checkmate { return .Some(m) }
+    }
+    .None
+}
+
+/// `knight on f6`.
+pub fn piece_on(p: tutor.chess.Position, sq: u8) -> str {
+    "${kind_name(tutor.chess.kind_of(p.at(sq)))} on ${tutor.chess.square_name(sq)}"
+}
+
+/// `Black threatens to win your knight on f3 with Bxf3.`, for the side to move; empty when all is well.
+pub fn warning(p: tutor.chess.Position) -> str {
+    let foe = side_name(!p.black_to_move)
+    if p.in_check() { return "You are in check." }
+    if mate_threat(p) is .Some(m) {
+        let q = passed(p) ?? p
+        return "Careful: $foe threatens checkmate with ${q.san(m)}."
+    }
+    let found = threats(p)
+    if found.is_empty() { return "" }
+    let q = passed(p) ?? p
+    let m = found[0].move_
+    if found.len() == 1 { return "$foe threatens to win your ${piece_on(p, m.to)} with ${q.san(m)}." }
+    "$foe threatens your ${piece_on(p, m.to)} and your ${piece_on(p, found[1].move_.to)}."
+}
+
+/// What `m` is for, judged from the board; `line` is Stockfish's score and line that starts with it.
+pub fn idea(p: tutor.chess.Position, m: tutor.chess.Move, line: tutor.engine.Line, last: Option<tutor.chess.Move>) -> Idea {
+    let q = p.play(m)
+    let kind = tutor.chess.kind_of(p.at(m.from))
+    let name = kind_name(kind)
+    let foe = side_name(!p.black_to_move)
+    if q.outcome() == tutor.chess.Outcome.Checkmate { return Idea { why: "is checkmate", nudge: "You have checkmate in one. Look at every check." } }
+    if line.score is .Mate(n) {
+        if n > 0 { return Idea { why: "forces checkmate in $n", nudge: "There is a forced checkmate here. Look at checks first." } }
+    }
+    if m.promo != tutor.chess.EMPTY { return Idea { why: "promotes your pawn to a ${kind_name(m.promo)}", nudge: "One of your pawns can become something bigger." } }
+    if p.at(m.to) != tutor.chess.EMPTY {
+        let back = if last is .Some(l) { l.to == m.to } else { false }
+        let gain = capture_gain(p, m)
+        if gain > 0 {
+            return Idea {
+                why: if back { "takes back on ${tutor.chess.square_name(m.to)}" } else { "wins ${if gain >= value(tutor.chess.kind_of(p.at(m.to))) { "the ${piece_on(p, m.to)}" } else { "material on ${tutor.chess.square_name(m.to)}" }}" }
+                nudge: if back { "$foe just moved to a square you attack." } else { "You can win material. Which of $foe's pieces is not properly defended?" }
+            }
+        }
+        return Idea { why: "trades your $name for the ${piece_on(p, m.to)}", nudge: "Look at the captures: a fair trade helps you here." }
+    }
+    // Answering a threat comes before any plan.
+    let danger = threats(p)
+    if !danger.is_empty() {
+        let still = wins(q)
+        let still_there = false
+        for t in still { if t.move_.to == m.to { still_there = true } }
+        for d in danger {
+            if d.move_.to == m.from {
+                if still_there { continue }
+                return Idea { why: "moves your $name out of danger", nudge: "Your ${piece_on(p, m.from)} is in danger. Find it a safe square." }
+            }
+            let kept = true
+            for t in still { if t.move_.to == d.move_.to { kept = false } }
+            if kept { return Idea { why: "protects your ${piece_on(p, d.move_.to)}", nudge: "Your ${piece_on(p, d.move_.to)} needs help. How can you protect it?" } }
+        }
+    }
+    if mate_threat(p).is_some() { return Idea { why: "stops the checkmate threat", nudge: "$foe is threatening checkmate. Deal with that first." } }
+    if p.in_check() { return Idea { why: "gets you out of check", nudge: "You are in check. Can you block, capture, or step away safely?" } }
+    // What the moved piece now attacks.
+    let r = q
+    r.black_to_move = p.black_to_move
+    r.ep = tutor.chess.NO_SQ
+    let hit: Vec<u8> = []
+    for i in 0..64u64 {
+        let sq = i.to_u8()
+        let piece = r.at(sq)
+        if tutor.chess.kind_of(piece) == tutor.chess.EMPTY || tutor.chess.is_black(piece) == r.black_to_move || tutor.chess.kind_of(piece) == tutor.chess.KING { continue }
+        let c = tutor.chess.Move { from: m.to, to: sq }
+        if r.is_legal(c) { if capture_gain(r, c) > 0 { hit.push(sq) } }
+    }
+    let fork = "One move can attack two things at once. Can you find it?"
+    if hit.len() > 1 { return Idea { why: "attacks the ${piece_on(r, hit[0])} and the ${piece_on(r, hit[1])} at once", nudge: fork } }
+    if hit.len() == 1 && tutor.chess.kind_of(r.at(hit[0])) != tutor.chess.PAWN {
+        if q.in_check() { return Idea { why: "gives check and attacks the ${piece_on(r, hit[0])}", nudge: fork } }
+        return Idea { why: "attacks the ${piece_on(r, hit[0])}", nudge: "Look at $foe's ${piece_on(r, hit[0])}. Can you attack it?" }
+    }
+    if kind == tutor.chess.KING {
+        let far = tutor.chess.file_of(m.from).to_i64() - tutor.chess.file_of(m.to).to_i64()
+        if far == 2 || far == -2 { return Idea { why: "castles: your king gets safe and a rook joins the game", nudge: "Think about your king's safety." } }
+    }
+    let home: u8 = if p.black_to_move { 7 } else { 0 }
+    if (kind == tutor.chess.KNIGHT || kind == tutor.chess.BISHOP) && tutor.chess.rank_of(m.from) == home && p.fullmove <= 15 {
+        return Idea { why: "brings your $name into the game", nudge: "Bring out a piece that has not moved yet." }
+    }
+    let file = tutor.chess.file_of(m.to)
+    if kind == tutor.chess.PAWN && file >= 2 && file <= 5 && p.fullmove <= 12 {
+        let centre = file == 3 || file == 4
+        return Idea { why: if centre { "takes space in the centre" } else { "fights for the centre" }, nudge: "Which pawn move helps you control the centre?" }
+    }
+    if q.in_check() { return Idea { why: "gives check and keeps the pressure on", nudge: "Look at your checks." } }
+    if kind == tutor.chess.ROOK {
+        let open = true
+        for r in 0..8u64 { if p.cells[r * 8 + file.to_u64()] == (if p.black_to_move { tutor.chess.PAWN | tutor.chess.BLACK } else { tutor.chess.PAWN }) { open = false } }
+        if open { return Idea { why: "puts your rook on a file with none of your pawns in its way", nudge: "Your rooks like open files." } }
+    }
+    Idea { why: "puts your $name on a better square", nudge: "Nothing is hanging, so improve a piece. Look at your ${piece_on(p, m.from)}." }
+}
+
+/// Why the move from `p` was bad, from the reply Stockfish would choose.
+pub fn cost(p: tutor.chess.Position, m: tutor.chess.Move, v: Verdict, after: tutor.engine.Analysis) -> str {
+    let q = p.play(m)
+    let foe = side_name(q.black_to_move)
+    if !after.lines.is_empty() {
+        let l = after.lines[0]
+        if l.score is .Mate(n) { if n > 0 { return if n == 1 { "It lets $foe checkmate you next move." } else { "It lets $foe force checkmate in $n moves." } } }
+        if !l.moves.is_empty() {
+            if q.from_uci(l.moves[0]) is .Some(r) {
+                if q.at(r.to) != tutor.chess.EMPTY && capture_gain(q, r) > 0 { return "$foe can play ${q.san(r)} and win your ${piece_on(q, r.to)}." }
+                return "$foe's strong answer is ${q.san(r)}. It costs you about ${(v.loss + 0.5).to_u64()}% of your winning chances."
+            }
+        }
+    }
+    "It costs you about ${(v.loss + 0.5).to_u64()}% of your winning chances."
+}

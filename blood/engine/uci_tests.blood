@@ -1,0 +1,32 @@
+namespace tutor.engine
+
+test "info lines give depth, rank, score and moves" {
+    let .Some(i) = read_info("info depth 12 seldepth 18 multipv 2 score cp -34 nodes 9 nps 9 time 1 pv e7e5 g1f3") else { assert false; return }
+    assert i.depth == 12 && i.rank == 2
+    assert i.line.score == Score.Cp(-34)
+    assert i.line.moves.len() == 2 && i.line.moves[1] == "g1f3"
+    assert read_info("info depth 9 score cp 20 lowerbound nodes 5 pv e2e4").is_none()
+    assert read_info("info depth 0 score mate 0").is_none()
+    assert read_info("info string NNUE evaluation using nn.nnue").is_none()
+}
+
+test "scores read from White's side" {
+    assert Score.Cp(35).text(false) == "+0.35"
+    assert Score.Cp(120).text(true) == "-1.20"
+    assert Score.Cp(-7).text(true) == "+0.07"
+    assert Score.Mate(3).text(true) == "#-3"
+    assert Score.Mate(0).cp() < Score.Mate(-1).cp()
+    assert Score.Mate(1).cp() > Score.Mate(5).cp()
+}
+
+test "strength decides how often a worse move is played" {
+    let a = Analysis { depth: 8, lines: [
+        Line { score: .Cp(50), moves: ["e2e4"] },
+        Line { score: .Cp(-60), moves: ["a2a3"] },
+        Line { score: .Mate(-1), moves: ["f2f3"] },
+    ] }
+    assert pick(a, level(10), 0.99) == .Some("e2e4")
+    assert pick(a, level(1), 0.0) == .Some("e2e4")
+    assert pick(a, level(1), 0.999) == .Some("a2a3")
+    assert pick(Analysis {}, level(1), 0.5).is_none()
+}

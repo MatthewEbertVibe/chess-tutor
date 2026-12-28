@@ -1,0 +1,102 @@
+/// Games from chess.com's public API, which needs no account or key.
+namespace tutor.chesscom
+
+pub struct Entry {
+    pub white: str
+    pub black: str
+    pub white_rating: u64 = 0
+    pub black_rating: u64 = 0
+    /// `1-0`, `0-1` or `1/2-1/2`.
+    pub result: str
+    /// `rapid`, `blitz`, `bullet` or `daily`.
+    pub speed: str
+    pub ended: u64 = 0
+    pub url: str = ""
+    pub pgn: str
+}
+
+pub struct BadReply { pub why: str }
+
+pub fn valid_user(name: str) -> bool {
+    if name.is_empty() || name.len() > 50 { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn archives_url(user: str) -> str {
+    "https://api.chess.com/pub/player/${std.text.ascii_lower_str(user)}/games/archives"
+}
+
+/// Month pages, newest first.
+pub fn read_archives(body: str) -> Vec<str> fails { BadReply } {
+    let out: Vec<str> = []
+    try {
+        let list = std.json.Cursor.new(body).field("archives")?
+        while list.next_elem()? is .Some(e) {
+            let url = e.as_str()?
+            if url.starts_with("https://api.chess.com/") { out.push(url) }
+        }
+    } catch {
+        std.json.Bad { .. } => fail BadReply { why: "chess.com sent a list this app cannot read." }
+    }
+    out.reverse()
+    out
+}
+
+/// `2026/11` from a month page's address.
+pub fn month_name(url: str) -> str {
+    let w = url.split("/")
+    if w.len() < 2 { return "" }
+    "${w[w.len() - 2]}/${w[w.len() - 1]}"
+}
+
+/// The standard chess games of a month page, newest first.
+pub fn read_games(body: str) -> Vec<Entry> fails { BadReply } {
+    let out: Vec<Entry> = []
+    try {
+        let list = std.json.Cursor.new(body).field("games")?
+        while list.next_elem()? is .Some(g) {
+            // Variants such as chess960 share the format but not the rules.
+            if g.str_or("rules", "chess")? != "chess" { continue }
+            let .Some(pgn) = g.opt_str("pgn")? else { continue }
+            let w = g.field("white")?
+            let b = g.field("black")?
+            let result = if w.str_or("result", "")? == "win" {
+                "1-0"
+            } else if b.str_or("result", "")? == "win" {
+                "0-1"
+            } else {
+                "1/2-1/2"
+            }
+            out.push(Entry {
+                white: w.str_or("username", "White")?, black: b.str_or("username", "Black")?
+                white_rating: w.u64_or("rating", 0)?, black_rating: b.u64_or("rating", 0)?
+                result, speed: g.str_or("time_class", "")?, ended: g.u64_or("end_time", 0)?
+                url: g.str_or("url", "")?, pgn
+            })
+        }
+    } catch {
+        std.json.Bad { .. } => fail BadReply { why: "chess.com sent games this app cannot read." }
+    }
+    out.reverse()
+    out
+}
+
+/// The player's own month pages.
+pub fn months(user: str) -> Vec<str> needs { std.sys.Process } fails { tutor.web.WebFailed } {
+    if !valid_user(user) { fail tutor.web.WebFailed { why: "\"$user\" is not a chess.com username." } }
+    let body = try { tutor.web.get(archives_url(user))? } catch {
+        tutor.web.WebFailed { status, .. } if status == 404 => fail tutor.web.WebFailed { why: "chess.com has no player called $user.", status }
+        _ => ?
+    }
+    try { read_archives(body)? } catch { BadReply { why } => fail tutor.web.WebFailed { why } }
+}
+
+pub fn games(month: str) -> Vec<Entry> needs { std.sys.Process } fails { tutor.web.WebFailed } {
+    let body = tutor.web.get(month)?
+    try { read_games(body)? } catch { BadReply { why } => fail tutor.web.WebFailed { why } }
+}

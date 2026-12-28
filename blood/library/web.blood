@@ -1,0 +1,47 @@
+/// HTTPS through the system's `curl`, which ships with Windows 10 and later. Blood's own TLS
+/// package is unaudited, so the tutor does not use it.
+namespace tutor.web
+
+pub struct WebFailed { pub why: str, pub status: u64 = 0 }
+
+priv const LIMIT: u64 = 64_000_000
+
+pub fn curl(max_seconds: u64) -> std.sys.Command {
+    let cmd = std.sys.command("curl")
+    for a in ["--silent", "--show-error", "--location", "--proto", "=https", "--proto-redir", "=https",
+        "--connect-timeout", "15", "--max-time", "$max_seconds", "--user-agent", "chess-tutor"]
+    {
+        std.sys.arg(mut cmd, a)
+    }
+    cmd
+}
+
+/// Splits curl's output from the status code that `--write-out` put on its last line.
+pub fn split_status(raw: str) -> (str, u64) {
+    let at = raw.len()
+    while at > 0 && raw.byte(at - 1) != '\n' { at -= 1 }
+    let status = std.num.parse_u64(raw[at..].trim()) ?? 0
+    let body: str = raw[0..(if at > 0 { at - 1 } else { 0 })].clone()
+    (body, status)
+}
+
+/// The body of a page, failing on any status but 200.
+pub fn get(url: str) -> str needs { std.sys.Process } fails { WebFailed } {
+    let cmd = curl(60)
+    for a in ["--write-out", "\n%{http_code}", "--", url.clone()] { std.sys.arg(mut cmd, a) }
+    let out = try { std.sys.run_bytes(cmd, LIMIT)? } catch {
+        std.sys.IoError { .. } => fail WebFailed { why: "curl is not installed, so nothing can be downloaded." }
+    }
+    if !(out.status is .Code(0)) { fail WebFailed { why: explain(std.text.from_utf8_lossy(out.stderr)) } }
+    let (body, status) = split_status(std.text.from_utf8_lossy(out.stdout))
+    if status != 200 { fail WebFailed { why: "The server answered $status.", status } }
+    body
+}
+
+/// curl's own message without its `curl: (6)` prefix.
+pub fn explain(stderr: str) -> str {
+    let text = stderr.trim()
+    if text.is_empty() { return "The download failed." }
+    let at = text.find(") ") ?? return text
+    text[(at + 2)..].clone()
+}

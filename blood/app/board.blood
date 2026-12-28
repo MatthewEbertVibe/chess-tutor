@@ -1,0 +1,196 @@
+/// The board: squares, pieces, highlights, arrows, and moving pieces by click or by drag.
+namespace tutor.app
+
+@derive(Copy)
+pub struct Arrow { pub move_: tutor.chess.Move, pub color: ui.Color }
+
+/// Column and row on the screen, from the top left, of a square.
+priv fn cell_of(sq: u8, flipped: bool) -> (f32, f32) {
+    let f = tutor.chess.file_of(sq)
+    let r = tutor.chess.rank_of(sq)
+    if flipped { ((7 - f).to_f32(), r.to_f32()) } else { (f.to_f32(), (7 - r).to_f32()) }
+}
+
+/// The square under a point given as fractions of the board, or `NO_SQ` off the board.
+pub fn square_under(x: f32, y: f32, flipped: bool) -> u8 {
+    if x < 0.0 || y < 0.0 || x >= 1.0 || y >= 1.0 { return tutor.chess.NO_SQ }
+    let col = (x * 8.0).to_u8()
+    let row = (y * 8.0).to_u8()
+    if flipped { row * 8 + (7 - col) } else { (7 - row) * 8 + col }
+}
+
+/// The image of a piece: White's six, then Black's.
+priv fn App.image_of(a: App, piece: u8) -> Option<ui.ImageId> {
+    let i = tutor.chess.kind_of(piece).to_u64() + (if tutor.chess.is_black(piece) { 5 } else { 0 })
+    if i == 0 || i - 1 >= a.pieces.len() { return .None }
+    // Kinds count from 1; White's king is image 5 and Black's pawn image 6.
+    .Some(a.pieces[if tutor.chess.is_black(piece) { i } else { i - 1 }])
+}
+
+pub fn App.draw_board(a: App, mut v: ui.View<Msg>, size: f32) {
+    let g = a.game()
+    let p = g.current()
+    let s = size / 8.0
+    let flipped = a.flipped
+    let last: Option<tutor.chess.Move> = if g.at > 0 { .Some(g.plies[g.at - 1].move_) } else { .None }
+    let targets: Vec<tutor.chess.Move> = []
+    if a.picked < 64 { p.moves_from(a.picked, mut targets) }
+    let checked: u8 = if p.in_check() { p.king_square(p.black_to_move) } else { tutor.chess.NO_SQ }
+    let lifted: u8 = if a.grab is .Some(h) { if h.moving { h.from } else { tutor.chess.NO_SQ } } else { tutor.chess.NO_SQ }
+
+    v.stack("board", ui.Box.fixed(size, size)) { mut v =>
+        v.col("squares", ui.Box.fill()) { mut v =>
+            for row in 0..8u64 {
+                v.row_ix(row, ui.Box { h: .Fixed(s) }) { mut v =>
+                    for col in 0..8u64 {
+                        let sq = square_under((col.to_f32() + 0.5) / 8.0, (row.to_f32() + 0.5) / 8.0, flipped)
+                        a.draw_square(mut v, p, sq, row, col, s, last, targets, checked, lifted)
+                    }
+                }
+            }
+        }
+        let arrows = a.arrows()
+        v.canvas("arrows", ui.Size { w: size, h: size }) { mut k, _ =>
+            for r in arrows { draw_arrow(mut k, r, s, flipped) }
+        }
+        if a.grab is .Some(h) {
+            if h.moving {
+                if a.image_of(p.at(h.from)) is .Some(img) {
+                    let left = std.num.clamp(h.x * size - s * 0.5, 0.0, size - s)
+                    let top = std.num.clamp(h.y * size - s * 0.5, 0.0, size - s)
+                    let pad = ui.Insets { left, top, right: 0.0, bottom: 0.0 }
+                    v.col("held", ui.Box { w: .Fixed(size), h: .Fixed(size), pad }) { mut v => v.image("piece", ui.Size { w: s, h: s }, img) }
+                }
+            }
+        }
+    }
+    v.on_input { move e =>
+        let x = e.x / e.rect.w
+        let y = e.y / e.rect.h
+        match e.kind {
+            .Down { button: .Left, .. } => .Send(.Press(square_under(x, y, flipped)))
+            .Move => if a.grab.is_some() { .Send(.Drag { x, y }) } else { .Pass }
+            .Up { .. } => .Send(.Drop(square_under(x, y, flipped)))
+            _ => .Pass
+        }
+    }
+}
+
+priv fn App.draw_square(
+    a: App, mut v: ui.View<Msg>, p: tutor.chess.Position, sq: u8, row: u64, col: u64, s: f32,
+    last: Option<tutor.chess.Move>, targets: Vec<tutor.chess.Move>, checked: u8, lifted: u8,
+) {
+    let c = palette()
+    let pale = (row + col) % 2 == 0
+    let base = if pale { c.light } else { c.dark }
+    let moved = if last is .Some(m) { m.from == sq || m.to == sq } else { false }
+    let target = false
+    for m in targets { if m.to == sq { target = true } }
+    let bg = if sq == checked {
+        base.mix_srgb(hex(0xD9483B), 0.65)
+    } else if sq == a.picked || sq == a.tip.look {
+        base.mix_srgb(c.accent, 0.6)
+    } else if moved {
+        base.mix_srgb(c.glow, 0.45)
+    } else {
+        base
+    }
+    let st = v.style(ui.Style { bg: .Some(bg) })
+    v.stack_ix(col, ui.Box { w: .Fixed(s), h: .Fixed(s), style: st }) { mut v =>
+        let mark = ink(mut v, 10.5, .Strong, if pale { c.dark } else { c.light })
+        if col == 0 {
+            v.col("rank", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 3.0, top: 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.text("t", "${tutor.chess.rank_of(sq) + 1}", mark)
+            }
+        }
+        if row == 7 {
+            v.col("file", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 4.0, bottom: 1.0 } }) { mut v =>
+                v.text("t", tutor.chess.square_name(sq)[0..1], mark)
+            }
+        }
+        let piece = p.at(sq)
+        if piece != tutor.chess.EMPTY && sq != lifted {
+            if a.image_of(piece) is .Some(img) { v.image("piece", ui.Size { w: s, h: s }, img) }
+        }
+        if target {
+            let taken = piece != tutor.chess.EMPTY
+            v.canvas("dot", ui.Size { w: s, h: s }) { mut k, _ =>
+                let mid = ui.canvas.Pt.new(s / 2.0, s / 2.0)
+                let green = hex(0x2F6B4F).with_alpha(0.75)
+                if taken {
+                    k.arc(mid, s * 0.43, 0.0, 6.2832, ui.canvas.StrokeStyle { width: s * 0.07, ink: green })
+                } else {
+                    k.line(mid, ui.canvas.Pt.new(s / 2.0 + 0.01, s / 2.0), ui.canvas.StrokeStyle { width: s * 0.28, ink: green, caps: ui.CAP_ROUND })
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_arrow(mut k: ui.canvas.Ctx, r: Arrow, s: f32, flipped: bool) {
+    let (x0, y0) = cell_of(r.move_.from, flipped)
+    let (x1, y1) = cell_of(r.move_.to, flipped)
+    let from = ui.canvas.Pt.new((x0 + 0.5) * s, (y0 + 0.5) * s)
+    let to = ui.canvas.Pt.new((x1 + 0.5) * s, (y1 + 0.5) * s)
+    let len = std.num.max(ui.canvas.Pt.dist(from, to), 1.0)
+    let (dx, dy) = ((to.x - from.x) / len, (to.y - from.y) / len)
+    let ink = r.color.with_alpha(0.82)
+    let head = s * 0.34
+    let neck = ui.canvas.Pt.new(to.x - dx * head, to.y - dy * head)
+    k.line(from.translate(dx * s * 0.18, dy * s * 0.18), neck, ui.canvas.StrokeStyle { width: s * 0.14, ink })
+    let wing = s * 0.22
+    k.tri_solid(to, neck.translate(0.0 - dy * wing, dx * wing), neck.translate(dy * wing, 0.0 - dx * wing), ink, 0)
+}
+
+/// The arrows the student may see: the engine's best move, or the line's move after two misses.
+priv fn App.arrows(a: App) -> Vec<Arrow> {
+    if a.mode == .Study {
+        if a.drill_hint() is .Some(m) { return [Arrow { move_: m, color: palette().glow }] }
+        return []
+    }
+    if a.mode == .Play && a.settings.help > 0 {
+        let out = [Arrow { move_: m, color: hex(0xD9483B) } for m in a.tip.bad]
+        for i in 0..a.tip.good.len() { out.push(Arrow { move_: a.tip.good[i], color: if i == 0 { hex(0x2F8F63) } else { hex(0x7FB59A) } }) }
+        return out
+    }
+    if a.retry is .Some(r) { if !r.done { return [] } }
+    if !a.shows_lines() { return [] }
+    let .Some(now) = a.now() else { return [] }
+    if now.lines.is_empty() || now.lines[0].moves.is_empty() { return [] }
+    if a.current().from_uci(now.lines[0].moves[0]) is .Some(m) { return [Arrow { move_: m, color: hex(0x2F8F63) }] }
+    []
+}
+
+/// Whether engine lines are on show: always in a review, and in play only when asked for.
+pub fn App.shows_lines(a: App) -> bool {
+    // A mistake being tried again keeps its answer hidden until it is found.
+    let hidden = if a.retry is .Some(r) { !r.done } else { false }
+    !hidden && (a.mode == .Review || (a.mode == .Play && a.hints))
+}
+
+/// White's winning chances in a position, from 0 to 1, once it has been analysed.
+pub fn App.share_at(a: App, p: tutor.chess.Position) -> Option<f32> {
+    let cp: i64 = match p.outcome() {
+        .Checkmate => -100_000
+        .Playing => {
+            let .Some(s) = a.seen.get_view(p.fen()) else { return .None }
+            tutor.coach.worth(p, s)
+        }
+        _ => 0
+    }
+    let pct = tutor.coach.chances(cp)
+    if cp >= 90_000 { pct = 100.0 } else if cp <= -90_000 { pct = 0.0 }
+    .Some(((if p.black_to_move { 100.0 - pct } else { pct }) / 100.0).to_f32())
+}
+
+pub fn App.draw_eval_bar(a: App, mut v: ui.View<Msg>, h: f32) {
+    let share = v.spring("share", a.share_at(a.current()) ?? 0.5, motion.REFLOW)
+    let top = std.num.clamp(if a.flipped { share } else { 1.0 - share }, 0.0, 1.0) * h
+    let white = hex(0xECE7DB)
+    let black = hex(0x3B3F45)
+    let track = v.style(ui.Style { bg: .Some(if a.flipped { black } else { white }), radius: 4.0, clip_children: true })
+    let cap = v.style(ui.Style { bg: .Some(if a.flipped { white } else { black }) })
+    v.col("eval", ui.Box { w: .Fixed(14.0), h: .Fixed(h), style: track }) { mut v =>
+        v.rect("top", ui.Box { w: .Fill, h: .Fixed(top), style: cap })
+    }
+}

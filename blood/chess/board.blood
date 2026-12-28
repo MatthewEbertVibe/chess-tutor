@@ -1,0 +1,459 @@
+/// Chess rules: positions, legal moves, FEN and check detection.
+///
+/// Squares run 0..63 from a1 (0) along the rank to h8 (63). A piece is a kind (1 pawn, 2 knight,
+/// 3 bishop, 4 rook, 5 queen, 6 king) with `BLACK` added for Black; 0 is an empty square.
+namespace tutor.chess
+
+pub const EMPTY: u8 = 0
+pub const PAWN: u8 = 1
+pub const KNIGHT: u8 = 2
+pub const BISHOP: u8 = 3
+pub const ROOK: u8 = 4
+pub const QUEEN: u8 = 5
+pub const KING: u8 = 6
+pub const BLACK: u8 = 8
+/// No en passant square.
+pub const NO_SQ: u8 = 64
+
+priv const CASTLE_WK: u8 = 1
+priv const CASTLE_WQ: u8 = 2
+priv const CASTLE_BK: u8 = 4
+priv const CASTLE_BQ: u8 = 8
+
+priv const KNIGHT_STEPS: [(i64, i64); 8] = [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)]
+/// Bishop directions first, then rook directions.
+priv const RAYS: [(i64, i64); 8] = [(1, 1), (1, -1), (-1, 1), (-1, -1), (1, 0), (-1, 0), (0, 1), (0, -1)]
+
+@derive(Copy, Eq)
+pub struct Move {
+    pub from: u8
+    pub to: u8
+    /// The kind a pawn promotes to, or `EMPTY`.
+    pub promo: u8 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Position {
+    pub cells: [u8; 64]
+    pub black_to_move: bool = false
+    pub castling: u8 = 0
+    /// Set only when a pawn stands ready to take en passant, so equal positions compare equal.
+    pub ep: u8 = 64
+    pub halfmove: u64 = 0
+    pub fullmove: u64 = 1
+}
+
+pub struct BadFen { pub why: str }
+
+pub fn kind_of(piece: u8) -> u8 { piece & 7 }
+pub fn is_black(piece: u8) -> bool { (piece & BLACK) != 0 }
+pub fn file_of(sq: u8) -> u8 { sq & 7 }
+pub fn rank_of(sq: u8) -> u8 { sq >> 3 }
+
+/// `e4` for 28.
+pub fn square_name(sq: u8) -> str {
+    let out: Vec<u8> = ['a' + file_of(sq), '1' + rank_of(sq)]
+    std.text.from_utf8_lossy(out)
+}
+
+/// The square two bytes name, or `NO_SQ`.
+pub fn square_at(file: u8, rank: u8) -> u8 {
+    if file < 'a' || file > 'h' || rank < '1' || rank > '8' { return NO_SQ }
+    (rank - '1') * 8 + (file - 'a')
+}
+
+priv fn step(sq: u8, df: i64, dr: i64) -> u8 {
+    let f = file_of(sq).to_i64() + df
+    let r = rank_of(sq).to_i64() + dr
+    if f < 0 || f > 7 || r < 0 || r > 7 { return NO_SQ }
+    (r * 8 + f).to_u8()
+}
+
+pub fn Position.at(p: Position, sq: u8) -> u8 { p.cells[sq.to_u64()] }
+
+priv fn owned(piece: u8, black: bool) -> bool { piece != EMPTY && is_black(piece) == black }
+
+pub fn Position.start() -> Position {
+    let back: [u8; 8] = [ROOK, KNIGHT, BISHOP, QUEEN, KING, BISHOP, KNIGHT, ROOK]
+    let cells: [u8; 64] = [0u8; 64]
+    for f in 0..8u64 {
+        cells[f] = back[f]
+        cells[8 + f] = PAWN
+        cells[48 + f] = PAWN | BLACK
+        cells[56 + f] = back[f] | BLACK
+    }
+    Position { cells, castling: 15 }
+}
+
+/// Every square from which a piece of the given colour attacks `sq`, ignoring pins.
+pub fn Position.attackers(p: Position, sq: u8, black: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let pawn_dr: i64 = if black { 1 } else { -1 }
+    for df in [-1i64, 1i64] {
+        let s = step(sq, df, pawn_dr)
+        if s != NO_SQ && owned(p.at(s), black) && kind_of(p.at(s)) == PAWN { out.push(s) }
+    }
+    for (df, dr) in KNIGHT_STEPS {
+        let s = step(sq, df, dr)
+        if s != NO_SQ && owned(p.at(s), black) && kind_of(p.at(s)) == KNIGHT { out.push(s) }
+    }
+    for i in 0..8u64 {
+        let (df, dr) = RAYS[i]
+        let slider = if i < 4 { BISHOP } else { ROOK }
+        let s = step(sq, df, dr)
+        let near = true
+        while s != NO_SQ {
+            let q = p.at(s)
+            if q != EMPTY {
+                let k = kind_of(q)
+                if is_black(q) == black && (k == slider || k == QUEEN || (near && k == KING)) { out.push(s) }
+                break
+            }
+            near = false
+            s = step(s, df, dr)
+        }
+    }
+    out
+}
+
+/// Whether the given colour attacks `sq`. The allocation-free form of `attackers`, for move generation.
+pub fn Position.attacked(p: Position, sq: u8, black: bool) -> bool {
+    let tint: u8 = if black { BLACK } else { 0 }
+    let pawn_dr: i64 = if black { 1 } else { -1 }
+    let l = step(sq, -1, pawn_dr)
+    if l != NO_SQ && p.at(l) == (PAWN | tint) { return true }
+    let r = step(sq, 1, pawn_dr)
+    if r != NO_SQ && p.at(r) == (PAWN | tint) { return true }
+    for i in 0..8u64 {
+        let (df, dr) = KNIGHT_STEPS[i]
+        let s = step(sq, df, dr)
+        if s != NO_SQ && p.at(s) == (KNIGHT | tint) { return true }
+    }
+    for i in 0..8u64 {
+        let (df, dr) = RAYS[i]
+        let slider = if i < 4 { BISHOP } else { ROOK }
+        let s = step(sq, df, dr)
+        let near = true
+        while s != NO_SQ {
+            let q = p.at(s)
+            if q != EMPTY {
+                let k = kind_of(q)
+                if is_black(q) == black && (k == slider || k == QUEEN || (near && k == KING)) { return true }
+                break
+            }
+            near = false
+            s = step(s, df, dr)
+        }
+    }
+    false
+}
+
+pub fn Position.king_square(p: Position, black: bool) -> u8 {
+    let want = if black { KING | BLACK } else { KING }
+    for i in 0..64u64 { if p.cells[i] == want { return i.to_u8() } }
+    NO_SQ
+}
+
+pub fn Position.in_check(p: Position) -> bool {
+    let k = p.king_square(p.black_to_move)
+    k != NO_SQ && p.attacked(k, !p.black_to_move)
+}
+
+priv fn castle_mask(sq: u8) -> u8 {
+    match sq {
+        0 => 15 - CASTLE_WQ
+        4 => 15 - CASTLE_WK - CASTLE_WQ
+        7 => 15 - CASTLE_WK
+        56 => 15 - CASTLE_BQ
+        60 => 15 - CASTLE_BK - CASTLE_BQ
+        63 => 15 - CASTLE_BK
+        _ => 15
+    }
+}
+
+/// The position after `m`, which must be at least pseudo-legal.
+pub fn Position.play(p: Position, m: Move) -> Position {
+    let q = p
+    let piece = p.at(m.from)
+    let black = p.black_to_move
+    let kind = kind_of(piece)
+    let capture = p.at(m.to) != EMPTY
+    q.cells[m.from.to_u64()] = EMPTY
+    q.cells[m.to.to_u64()] = if m.promo != EMPTY { m.promo | (piece & BLACK) } else { piece }
+    q.ep = NO_SQ
+    if kind == PAWN {
+        if m.to == p.ep {
+            let victim = if black { m.to + 8 } else { m.to - 8 }
+            q.cells[victim.to_u64()] = EMPTY
+        }
+        let gap = if m.to > m.from { m.to - m.from } else { m.from - m.to }
+        if gap == 16 {
+            let mid = (m.from + m.to) / 2
+            let foe = if black { PAWN } else { PAWN | BLACK }
+            for df in [-1i64, 1i64] {
+                let s = step(m.to, df, 0)
+                if s != NO_SQ && p.at(s) == foe { q.ep = mid }
+            }
+        }
+    }
+    if kind == KING {
+        // Castling moves the king two files; bring the rook across.
+        if m.to == m.from + 2 {
+            q.cells[(m.from + 1).to_u64()] = p.at(m.from + 3)
+            q.cells[(m.from + 3).to_u64()] = EMPTY
+        } else if m.from >= 2 && m.to == m.from - 2 {
+            q.cells[(m.from - 1).to_u64()] = p.at(m.from - 4)
+            q.cells[(m.from - 4).to_u64()] = EMPTY
+        }
+    }
+    q.castling = p.castling & castle_mask(m.from) & castle_mask(m.to)
+    q.halfmove = if kind == PAWN || capture { 0 } else { p.halfmove + 1 }
+    if black { q.fullmove = p.fullmove + 1 }
+    q.black_to_move = !black
+    if q.ep != NO_SQ && !ep_is_legal(q) { q.ep = NO_SQ }
+    q
+}
+
+/// Whether any pawn can really take en passant: it may be pinned.
+priv fn ep_is_legal(p: Position) -> bool {
+    let dr: i64 = if p.black_to_move { 1 } else { -1 }
+    let mine = if p.black_to_move { PAWN | BLACK } else { PAWN }
+    for df in [-1i64, 1i64] {
+        let s = step(p.ep, df, dr)
+        if s != NO_SQ && p.at(s) == mine && p.is_safe(Move { from: s, to: p.ep }) { return true }
+    }
+    false
+}
+
+/// Whether a pseudo-legal move leaves the mover's own king safe.
+priv fn Position.is_safe(p: Position, m: Move) -> bool {
+    let q = p
+    let piece = p.at(m.from)
+    q.cells[m.from.to_u64()] = EMPTY
+    q.cells[m.to.to_u64()] = piece
+    if kind_of(piece) == PAWN && m.to == p.ep {
+        let victim = if p.black_to_move { m.to + 8 } else { m.to - 8 }
+        q.cells[victim.to_u64()] = EMPTY
+    }
+    let k = q.king_square(p.black_to_move)
+    k == NO_SQ || !q.attacked(k, !p.black_to_move)
+}
+
+priv fn push_pawn(p: Position, from: u8, to: u8, mut out: Vec<Move>) {
+    let m = Move { from, to }
+    if !p.is_safe(m) { return }
+    if rank_of(to) == 0 || rank_of(to) == 7 {
+        for promo in [QUEEN, ROOK, BISHOP, KNIGHT] { out.push(Move { from, to, promo }) }
+    } else {
+        out.push(m)
+    }
+}
+
+priv fn pawn_moves(p: Position, from: u8, mut out: Vec<Move>) {
+    let black = p.black_to_move
+    let dr: i64 = if black { -1 } else { 1 }
+    let one = step(from, 0, dr)
+    if one != NO_SQ && p.at(one) == EMPTY {
+        push_pawn(p, from, one, mut out)
+        let home: u8 = if black { 6 } else { 1 }
+        if rank_of(from) == home {
+            let two = step(from, 0, dr * 2)
+            if p.at(two) == EMPTY { push_pawn(p, from, two, mut out) }
+        }
+    }
+    for df in [-1i64, 1i64] {
+        let s = step(from, df, dr)
+        if s != NO_SQ && (owned(p.at(s), !black) || s == p.ep) { push_pawn(p, from, s, mut out) }
+    }
+}
+
+priv fn castle_moves(p: Position, mut out: Vec<Move>) {
+    let black = p.black_to_move
+    let home: u8 = if black { 60 } else { 4 }
+    if p.at(home) != (if black { KING | BLACK } else { KING }) || p.attacked(home, !black) { return }
+    let rook = if black { ROOK | BLACK } else { ROOK }
+    let short = if black { CASTLE_BK } else { CASTLE_WK }
+    let long = if black { CASTLE_BQ } else { CASTLE_WQ }
+    if (p.castling & short) != 0 && p.at(home + 3) == rook
+        && p.at(home + 1) == EMPTY && p.at(home + 2) == EMPTY
+        && !p.attacked(home + 1, !black) && !p.attacked(home + 2, !black)
+    {
+        out.push(Move { from: home, to: home + 2 })
+    }
+    if (p.castling & long) != 0 && p.at(home - 4) == rook
+        && p.at(home - 1) == EMPTY && p.at(home - 2) == EMPTY && p.at(home - 3) == EMPTY
+        && !p.attacked(home - 1, !black) && !p.attacked(home - 2, !black)
+    {
+        out.push(Move { from: home, to: home - 2 })
+    }
+}
+
+/// Legal moves of the piece on `from` (none when it is empty or not to move).
+pub fn Position.moves_from(p: Position, from: u8, mut out: Vec<Move>) {
+    let piece = p.at(from)
+    let black = p.black_to_move
+    if !owned(piece, black) { return }
+    let kind = kind_of(piece)
+    if kind == PAWN {
+        pawn_moves(p, from, mut out)
+        return
+    }
+    if kind == KNIGHT {
+        for i in 0..8u64 {
+            let (df, dr) = KNIGHT_STEPS[i]
+            let s = step(from, df, dr)
+            if s != NO_SQ && !owned(p.at(s), black) {
+                let m = Move { from, to: s }
+                if p.is_safe(m) { out.push(m) }
+            }
+        }
+        return
+    }
+    let first: u64 = if kind == ROOK { 4 } else { 0 }
+    let last: u64 = if kind == BISHOP { 4 } else { 8 }
+    for i in first..last {
+        let (df, dr) = RAYS[i]
+        let s = step(from, df, dr)
+        while s != NO_SQ {
+            let q = p.at(s)
+            if owned(q, black) { break }
+            let m = Move { from, to: s }
+            if p.is_safe(m) { out.push(m) }
+            if q != EMPTY || kind == KING { break }
+            s = step(s, df, dr)
+        }
+    }
+    if kind == KING { castle_moves(p, mut out) }
+}
+
+pub fn Position.legal_moves(p: Position) -> Vec<Move> {
+    let out: Vec<Move> = []
+    for i in 0..64u64 {
+        if owned(p.cells[i], p.black_to_move) { p.moves_from(i.to_u8(), mut out) }
+    }
+    out
+}
+
+pub fn Position.is_legal(p: Position, m: Move) -> bool {
+    if m.from >= 64 || m.to >= 64 { return false }
+    let ms: Vec<Move> = []
+    p.moves_from(m.from, mut ms)
+    for x in ms { if x == m { return true } }
+    false
+}
+
+/// Leaf count of the legal move tree, the standard check of a move generator.
+pub fn Position.perft(p: Position, depth: u64) -> u64 {
+    if depth == 0 { return 1 }
+    let ms = p.legal_moves()
+    if depth == 1 { return ms.len() }
+    let n: u64 = 0
+    for m in ms { n += p.play(m).perft(depth - 1) }
+    n
+}
+
+@derive(Copy, Eq, Show)
+pub enum Outcome { Playing, Checkmate, Stalemate, Material, FiftyMoves, Repetition }
+
+/// How the game stands from the position alone; repetition needs the game's history.
+pub fn Position.outcome(p: Position) -> Outcome {
+    if p.legal_moves().is_empty() { return if p.in_check() { .Checkmate } else { .Stalemate } }
+    if p.halfmove >= 100 { return .FiftyMoves }
+    let minors: u64 = 0
+    for i in 0..64u64 {
+        let k = kind_of(p.cells[i])
+        if k == PAWN || k == ROOK || k == QUEEN { return .Playing }
+        if k == KNIGHT || k == BISHOP { minors += 1 }
+    }
+    if minors <= 1 { .Material } else { .Playing }
+}
+
+priv const LETTERS: str = " PNBRQK"
+
+pub fn piece_letter(piece: u8) -> u8 {
+    let c = LETTERS.byte(kind_of(piece).to_u64())
+    if is_black(piece) { c + 32 } else { c }
+}
+
+/// The piece a FEN letter names, or `EMPTY`.
+priv fn piece_from(c: u8) -> u8 {
+    let up = if c >= 'a' { c - 32 } else { c }
+    let k = kind_from_letter(up)
+    if k != EMPTY && c >= 'a' { k | BLACK } else { k }
+}
+
+/// The kind an upper-case letter names, or `EMPTY`.
+pub fn kind_from_letter(c: u8) -> u8 {
+    for i in 1..7u64 { if LETTERS.byte(i) == c { return i.to_u8() } }
+    EMPTY
+}
+
+/// Placement, side, castling and en passant: what identifies a position in an opening book.
+pub fn Position.key(p: Position) -> str {
+    let b = std.bytes.Bytes.with_capacity(80)
+    for up in 0..8u64 {
+        let gap: u8 = 0
+        for f in 0..8u64 {
+            let q = p.cells[(7 - up) * 8 + f]
+            if q == EMPTY { gap += 1; continue }
+            if gap > 0 { b.push_byte('0' + gap); gap = 0 }
+            b.push_byte(piece_letter(q))
+        }
+        if gap > 0 { b.push_byte('0' + gap) }
+        if up < 7 { b.push_byte('/') }
+    }
+    b.push_str(if p.black_to_move { " b " } else { " w " })
+    if p.castling == 0 { b.push_byte('-') }
+    if (p.castling & CASTLE_WK) != 0 { b.push_byte('K') }
+    if (p.castling & CASTLE_WQ) != 0 { b.push_byte('Q') }
+    if (p.castling & CASTLE_BK) != 0 { b.push_byte('k') }
+    if (p.castling & CASTLE_BQ) != 0 { b.push_byte('q') }
+    b.push_byte(' ')
+    b.push_str(if p.ep == NO_SQ { "-" } else { square_name(p.ep) })
+    b.to_str() ?? ""
+}
+
+pub fn Position.fen(p: Position) -> str { "${p.key()} ${p.halfmove} ${p.fullmove}" }
+
+pub fn Position.from_fen(fen: str) -> Position fails { BadFen } {
+    let parts = [w.clone() for w in fen.trim().split(" ") if !w.is_empty()]
+    if parts.len() < 2 { fail BadFen { why: "expected a board and a side to move" } }
+    let cells: [u8; 64] = [0u8; 64]
+    let rows = parts[0].split("/")
+    if rows.len() != 8 { fail BadFen { why: "expected 8 ranks" } }
+    for r in 0..8u64 {
+        let f: u64 = 0
+        for i in 0..rows[r].len() {
+            let c = rows[r].byte(i)
+            if c >= '1' && c <= '8' { f += (c - '0').to_u64(); continue }
+            let q = piece_from(c)
+            if q == EMPTY || f > 7 { fail BadFen { why: "bad rank ${rows[r]}" } }
+            cells[(7 - r) * 8 + f] = q
+            f += 1
+        }
+        if f != 8 { fail BadFen { why: "bad rank ${rows[r]}" } }
+    }
+    let p = Position { cells, black_to_move: parts[1] == "b" }
+    for black in [false, true] {
+        let king = if black { KING | BLACK } else { KING }
+        let n: u64 = 0
+        for i in 0..64u64 { if cells[i] == king { n += 1 } }
+        if n != 1 { fail BadFen { why: "each side needs one king" } }
+    }
+    if parts.len() > 2 {
+        if parts[2].contains("K") { p.castling |= CASTLE_WK }
+        if parts[2].contains("Q") { p.castling |= CASTLE_WQ }
+        if parts[2].contains("k") { p.castling |= CASTLE_BK }
+        if parts[2].contains("q") { p.castling |= CASTLE_BQ }
+    }
+    if parts.len() > 3 && parts[3].len() == 2 {
+        p.ep = square_at(parts[3].byte(0), parts[3].byte(1))
+        if p.ep != NO_SQ && !ep_is_legal(p) { p.ep = NO_SQ }
+    }
+    if parts.len() > 4 { p.halfmove = std.num.parse_u64(parts[4]) ?? 0 }
+    if parts.len() > 5 { p.fullmove = std.num.parse_u64(parts[5]) ?? 1 }
+    if p.attacked(p.king_square(!p.black_to_move), p.black_to_move) {
+        fail BadFen { why: "the side not to move is in check" }
+    }
+    p
+}

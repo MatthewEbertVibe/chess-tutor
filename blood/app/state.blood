@@ -1,0 +1,1006 @@
+/// The app's state and every rule about how it changes. It touches nothing outside itself: work for
+/// the engine, Claude, the network and the disk leaves as `Order`s that `tutor.main` carries out.
+namespace tutor.app
+
+/// The depth a position is followed to while it is on the board.
+priv const LIVE_DEPTH: u64 = 18
+/// The depth every move of a game is graded at.
+priv const GRADE_DEPTH: u64 = 14
+/// The opponent plays from the opening book this many plies in.
+priv const BOOK_PLIES: u64 = 16
+priv const DRILL_PLIES: u64 = 14
+
+@derive(Copy, Eq)
+pub enum Mode { Play, Study, Review }
+
+pub const TABS: [str; 4] = ["Play", "Openings", "Review", "Setup"]
+
+pub enum Order {
+    Engine(tutor.engine.Job)
+    Coach(tutor.coach.Job)
+    Errand(tutor.errand.Job)
+    /// Look for Stockfish on this computer.
+    FindEngine
+    ReadClipboard
+    Save
+}
+
+pub enum Engine { Missing, Starting, Ready(str), Failed(str) }
+
+pub enum Msg {
+    Tab(u64)
+    Press(u8)
+    /// The pointer, as fractions of the board from its top left.
+    Drag { x: f32, y: f32 }
+    Drop(u8)
+    Promote(u8)
+    CancelPromotion
+    Go(u64)
+    Back
+    Forward
+    First
+    Last
+    Flip
+    NewGame(bool)
+    Weaker
+    Stronger
+    TakeBack
+    ToggleHints
+    /// How much the coach shows: 0 nothing, 1 hints, 2 moves.
+    Help(u64)
+    /// Say more than the hint on show.
+    MoreHint
+    /// Keep a move the coach questioned.
+    PlayOn
+    /// Try the game's mistakes again.
+    Retry
+    RetryNext
+    RetryShow
+    RetryStop
+    ToggleAuto
+    ReviewThis
+    Search(ui.FieldChange)
+    Open(u64)
+    CloseOpening
+    Drill(bool)
+    StopDrill
+    Follow(u64)
+    User(ui.FieldChange)
+    Fetch
+    Older
+    Newer
+    Load(u64)
+    Paste
+    CloseReview
+    NextError
+    Path(ui.FieldChange)
+    Connect
+    FindEngine
+    Install
+    Ask(ui.FieldChange)
+    Send
+    Explain
+}
+
+/// A piece in hand.
+@derive(Copy)
+pub struct Grab { pub from: u8, pub x: f32 = 0.0, pub y: f32 = 0.0, pub moving: bool = false }
+
+/// Practising an opening line from memory.
+pub struct Drill {
+    pub line: tutor.chess.Game
+    pub black: bool
+    pub slips: u64 = 0
+    /// Wrong tries at the move now due.
+    pub tries: u64 = 0
+    pub note: str = ""
+}
+
+/// What is kept between runs.
+@derive(std.Json)
+pub struct Settings {
+    pub engine: str = ""
+    pub user: str = ""
+    pub level: u64 = 3
+    pub explain_mistakes: bool = true
+    pub help: u64 = 2
+}
+
+/// What the coach says about the position on the board, and the arrows that go with it.
+pub struct Tip {
+    /// About the move just played.
+    pub said: str = ""
+    pub grade: Option<tutor.coach.Grade> = .None
+    /// What the other side threatens.
+    pub warning: str = ""
+    /// What to do now.
+    pub plan: str = ""
+    pub good: Vec<tutor.chess.Move> = []
+    pub bad: Vec<tutor.chess.Move> = []
+    /// The piece to look at.
+    pub look: u8 = 64
+}
+
+/// Finding a better move than one played in the game under review.
+pub struct Retry {
+    /// The ply that was a mistake.
+    pub ply: u64
+    /// The answer being checked.
+    pub tried: Option<tutor.chess.Move> = .None
+    pub note: str = ""
+    pub done: bool = false
+}
+
+pub struct App {
+    pub book: tutor.book.Book
+    pub settings: Settings = Settings {}
+    pub pieces: Vec<ui.ImageId> = []
+    pub orders: Vec<Order> = []
+    pub dice: u64 = 88172645463325252
+
+    pub tab: u64 = 0
+    pub mode: Mode = .Play
+    pub play: tutor.chess.Game = tutor.chess.Game.new()
+    pub study: tutor.chess.Game = tutor.chess.Game.new()
+    pub review: tutor.chess.Game = tutor.chess.Game.new()
+    pub flipped: bool = false
+    pub picked: u8 = 64
+    pub grab: Option<Grab> = .None
+    pub promoting: Option<(u8, u8)> = .None
+
+    pub student_black: bool = false
+    pub hints: bool = false
+    /// The opponent is choosing a move.
+    pub thinking: bool = false
+    pub play_note: str = ""
+    /// The student's move is being checked before the opponent answers.
+    pub held: bool = false
+    /// The student's move was a mistake, and the coach is offering to take it back.
+    pub paused: bool = false
+    pub tip: Tip = Tip {}
+    /// How much of a hint has been asked for: the idea, the piece, the move.
+    pub hint: u64 = 0
+    pub retry: Option<Retry> = .None
+
+    pub engine: Engine = .Missing
+    pub engine_path: ui.TextField = ui.TextField {}
+    pub installing: bool = false
+    pub can_install: bool = false
+    pub setup_note: str = ""
+    /// Everything Stockfish has said, by position.
+    pub seen: Map<str, tutor.engine.Analysis> = Map.new()
+    /// Grades of the moves on the board's game, where known.
+    pub verdicts: Vec<Option<tutor.coach.Verdict>> = []
+    pub live_seq: u64 = 0
+    pub live_fen: str = ""
+    pub reply_seq: u64 = 0
+    pub grade_seq: u64 = 0
+    pub grading: Vec<str> = []
+
+    pub search: ui.TextField = ui.TextField {}
+    pub found: Vec<u64> = []
+    pub opening: Option<u64> = .None
+    pub drill: Option<Drill> = .None
+
+    pub user: ui.TextField = ui.TextField {}
+    pub months: Vec<str> = []
+    pub month: u64 = 0
+    pub entries: Vec<tutor.chesscom.Entry> = []
+    pub fetching: bool = false
+    pub review_note: str = ""
+    pub reviewing: bool = false
+
+    pub coach_route: str = "not connected"
+    pub coach_seq: u64 = 0
+    pub asking: bool = false
+    pub coach_title: str = ""
+    pub coach_text: str = ""
+    pub coach_failed: bool = false
+    pub question: ui.TextField = ui.TextField {}
+    /// The mistake already explained, so that it is explained once.
+    pub explained: str = ""
+}
+
+pub fn App.new(move book: tutor.book.Book, move settings: Settings) -> App {
+    let a = App { book, settings }
+    a.settings.level = std.num.clamp(a.settings.level, 1, tutor.engine.LEVELS)
+    a.settings.help = std.num.min(a.settings.help, 2)
+    a.user.set(a.settings.user)
+    a.engine_path.set(a.settings.engine)
+    a.found = a.book.starters()
+    a
+}
+
+/// The game on the board.
+pub fn App.game(a: App) -> view tutor.chess.Game {
+    match a.mode { .Play => a.play, .Study => a.study, .Review => a.review }
+}
+
+priv fn App.put_game(mut a: App, move g: tutor.chess.Game) {
+    match a.mode {
+        .Play => a.play = g
+        .Study => a.study = g
+        .Review => a.review = g
+    }
+}
+
+pub fn App.current(a: App) -> tutor.chess.Position { a.game().current() }
+
+/// What Stockfish knows about the position on the board.
+pub fn App.now(a: App) -> Option<view tutor.engine.Analysis> { a.seen.get_view(a.current().fen()) }
+
+pub fn App.engine_ready(a: App) -> bool { a.engine is .Ready(_) }
+
+/// Whether the opponent, rather than the student, is to move in a live game.
+priv fn App.opponents_turn(a: App) -> bool {
+    a.mode == .Play && a.engine_ready() && a.play.at == a.play.plies.len()
+        && a.current().black_to_move != a.student_black && a.play.outcome() is .Playing
+}
+
+/// A number from 0 to 1.
+@overflow(wrap)
+priv fn App.roll(mut a: App) -> f64 {
+    let x = a.dice
+    x ^= x << 13
+    x ^= x >> 7
+    x ^= x << 17
+    a.dice = x
+    (x >> 12).to_f64() / 4503599627370496.0
+}
+
+/// Brings the engine's work and the grades in line with the board.
+pub fn App.refresh(mut a: App) {
+    a.picked = tutor.chess.NO_SQ
+    a.grab = .None
+    a.promoting = .None
+    a.hint = 0
+    a.follow()
+    a.grade_rest()
+    a.regrade()
+}
+
+/// The position Stockfish should look at: the board's, or the one after an answer being checked.
+priv fn App.watched(a: App) -> tutor.chess.Position {
+    if a.retry is .Some(r) { if r.tried is .Some(m) { return a.current().play(m) } }
+    a.current()
+}
+
+priv fn App.follow(mut a: App) {
+    if !a.engine_ready() { return }
+    let p = a.watched()
+    let fen = p.fen()
+    let known: u64 = if a.seen.get_view(fen) is .Some(s) { s.depth } else { 0 }
+    // With the lines hidden, stopping sooner lets the student's last move be graded sooner.
+    let depth = if a.mode == .Play && !a.hints { GRADE_DEPTH } else { LIVE_DEPTH }
+    let wanted = p.outcome() is .Playing && known < depth
+    if wanted && fen == a.live_fen { return }
+    a.live_seq += 1
+    a.live_fen = if wanted { fen.clone() } else { "" }
+    a.orders.push(.Engine(.Live { seq: a.live_seq, fen: a.live_fen.clone(), depth, lines: 3 }))
+}
+
+/// Queues every position of the game that has not been looked at closely enough to grade.
+priv fn App.grade_rest(mut a: App) {
+    if !a.engine_ready() || a.mode == .Study { return }
+    let want: Vec<str> = []
+    let n = a.game().plies.len()
+    if n > 0 {
+        for i in 0..=n {
+            let p = a.game().position_at(i)
+            let fen = p.fen()
+            let known: u64 = if a.seen.get_view(fen) is .Some(s) { s.depth } else { 0 }
+            if known < GRADE_DEPTH && p.outcome() is .Playing { want.push(fen) }
+        }
+    }
+    if want == a.grading { return }
+    a.grade_seq += 1
+    a.grading = want.clone()
+    a.orders.push(.Engine(.Review { seq: a.grade_seq, fens: want, depth: GRADE_DEPTH }))
+}
+
+/// Works out the grades that the analyses so far allow.
+priv fn App.regrade(mut a: App) {
+    let out: Vec<Option<tutor.coach.Verdict>> = []
+    let g = a.game()
+    for i in 0..g.plies.len() { out.push(if a.mode == .Study { .None } else { a.verdict_of(g, i) }) }
+    a.verdicts = out
+    a.advise()
+}
+
+priv fn App.verdict_of(a: App, g: tutor.chess.Game, i: u64) -> Option<tutor.coach.Verdict> {
+    let p = g.position_at(i)
+    let q = g.position_at(i + 1)
+    let .Some(before) = a.seen.get_view(p.fen()) else { return .None }
+    if before.depth < GRADE_DEPTH { return .None }
+    let over = !(q.outcome() is .Playing)
+    let blank = tutor.engine.Analysis {}
+    let m = g.plies[i].move_
+    let in_book = a.book.has_move(g, i)
+    if over { return .Some(tutor.coach.judge(p, m, before, blank, in_book)) }
+    let .Some(after) = a.seen.get_view(q.fen()) else { return .None }
+    if after.depth < GRADE_DEPTH { return .None }
+    .Some(tutor.coach.judge(p, m, before, after, in_book))
+}
+
+/// How much of a review is done, from 0 to 1.
+pub fn App.progress(a: App) -> f32 {
+    if a.verdicts.is_empty() { return 1.0 }
+    let done: u64 = 0
+    for v in a.verdicts { if v.is_some() { done += 1 } }
+    done.to_f32() / a.verdicts.len().to_f32()
+}
+
+// Moves on the board
+
+/// The move from one square to another, asking for a promotion piece when it needs one.
+priv fn App.try_move(mut a: App, from: u8, to: u8) {
+    let p = a.current()
+    let ms: Vec<tutor.chess.Move> = []
+    p.moves_from(from, mut ms)
+    for m in ms {
+        if m.to != to { continue }
+        if m.promo != tutor.chess.EMPTY { a.promoting = .Some((from, to)); return }
+        a.make(m)
+        return
+    }
+}
+
+/// Whether the student may move the pieces now.
+pub fn App.may_move(a: App) -> bool {
+    let busy = if a.retry is .Some(r) { r.done || r.tried.is_some() } else { false }
+    !busy && !a.opponents_turn() && a.promoting.is_none()
+}
+
+/// Plays the student's move.
+priv fn App.make(mut a: App, m: tutor.chess.Move) {
+    if a.drill is .Some(_) { a.drill_move(m); return }
+    if a.retry is .Some(_) { a.try_again(m); return }
+    a.stop_reply()
+    let g = a.game().to_owned()
+    // Stepping onto the move already played keeps the rest of the game.
+    if g.at < g.plies.len() && g.plies[g.at].move_ == m { g.at += 1 } else { g.push(m) }
+    a.put_game(g)
+    a.play_note = ""
+    // The coach looks at the move before the opponent does.
+    a.held = a.settings.help > 0 && a.opponents_turn()
+    a.refresh()
+    a.judge_held()
+    a.ask_reply()
+}
+
+/// Lets the opponent answer once the student's move has been graded, unless it was a mistake.
+priv fn App.judge_held(mut a: App) {
+    if !a.held || a.verdicts.is_empty() { return }
+    let .Some(v) = a.verdicts[a.verdicts.len() - 1] else { return }
+    a.held = false
+    a.paused = v.grade is .Mistake | .Blunder
+    a.advise()
+    a.ask_reply()
+}
+
+/// Sets the opponent thinking when it is their turn.
+priv fn App.ask_reply(mut a: App) {
+    if a.held || a.paused || !a.opponents_turn() { return }
+    if a.play.at < BOOK_PLIES {
+        let ms = a.book.moves(a.play.current())
+        if !ms.is_empty() {
+            let m = a.pick_book(ms)
+            a.play.push(m)
+            a.refresh()
+            return
+        }
+    }
+    let lv = tutor.engine.level(a.settings.level)
+    a.thinking = true
+    a.reply_seq += 1
+    a.orders.push(.Engine(.Reply { seq: a.reply_seq, fen: a.play.current().fen(), depth: lv.depth, lines: lv.lines }))
+}
+
+/// A book move, commoner ones more often; rare sidelines are left out.
+priv fn App.pick_book(mut a: App, ms: Vec<tutor.book.BookMove>) -> tutor.chess.Move {
+    let floor = ms[0].weight / 25
+    let total: u64 = 0
+    for m in ms { if m.weight > floor { total += m.weight } }
+    let at = (a.roll() * total.to_f64()).to_u64()
+    for m in ms {
+        if m.weight <= floor { continue }
+        if at < m.weight { return m.move_ }
+        at -= m.weight
+    }
+    ms[0].move_
+}
+
+priv fn App.stop_reply(mut a: App) {
+    a.held = false
+    a.paused = false
+    if !a.thinking { return }
+    a.thinking = false
+    a.reply_seq += 1
+    a.orders.push(.Engine(.Reply { seq: a.reply_seq, fen: "", depth: 1, lines: 1 }))
+}
+
+// Coaching
+
+/// Works out what the coach says and draws for the position on the board.
+priv fn App.advise(mut a: App) {
+    a.tip = Tip {}
+    if a.settings.help == 0 || a.mode != .Play || a.play.at != a.play.plies.len() || !a.engine_ready() { return }
+    if !(a.play.outcome() is .Playing) { return }
+    let g = a.play.clone()
+    let p = g.current()
+    let tip = Tip {}
+    let n = g.at
+    let mine = if p.black_to_move == a.student_black { if n >= 2 { n - 2 } else { n } } else { n - 1 }
+    if mine < n && mine < a.verdicts.len() {
+        let was = g.position_at(mine)
+        let san = g.plies[mine].san.clone()
+        if a.verdicts[mine] is .Some(v) {
+            tip.grade = .Some(v.grade)
+            let better = if v.best is .Some(b) { was.san(b) } else { "" }
+            tip.said = match v.grade {
+                .Book => "$san is a well-known opening move."
+                .Best => "$san was the best move here."
+                .Good => if better.is_empty() { "$san is fine." } else { "$san is fine, though $better was the first choice." }
+                .Inaccuracy => if better.is_empty() { "$san is playable, but there was better." } else { "$san is playable, but $better was stronger." }
+                .Mistake => "$san is a mistake."
+                .Blunder => "$san is a blunder."
+            }
+        }
+    }
+    if p.black_to_move != a.student_black {
+        if a.paused && a.verdicts[mine] is .Some(v) {
+            if a.seen.get_view(p.fen()) is .Some(after) {
+                tip.plan = tutor.coach.cost(g.position_at(mine), g.plies[mine].move_, v, after)
+                if !after.lines.is_empty() && !after.lines[0].moves.is_empty() {
+                    if p.from_uci(after.lines[0].moves[0]) is .Some(r) { tip.bad.push(r) }
+                }
+            }
+        }
+        a.tip = tip
+        return
+    }
+    tip.warning = tutor.coach.warning(p)
+    for t in tutor.coach.threats(p) { tip.bad.push(t.move_) }
+    tip.bad.truncate(2)
+    let .Some(now) = a.now() else { a.tip = tip; return }
+    // Early depths change their mind too often to be worth showing.
+    if now.depth < 10 || now.lines.is_empty() || now.lines[0].moves.is_empty() { a.tip = tip; return }
+    let .Some(m) = p.from_uci(now.lines[0].moves[0]) else { a.tip = tip; return }
+    let last: Option<tutor.chess.Move> = if n > 0 { .Some(g.plies[n - 1].move_) } else { .None }
+    let idea = tutor.coach.idea(p, m, now.lines[0], last)
+    let show = a.settings.help == 2 || a.hint >= 2
+    if show {
+        tip.plan = "Try ${p.san(m)}: it ${idea.why}."
+        tip.good.push(m)
+        // A second choice, when it is nearly as good.
+        if now.lines.len() > 1 && !now.lines[1].moves.is_empty() {
+            let near = tutor.coach.chances(now.lines[0].score.cp()) - tutor.coach.chances(now.lines[1].score.cp()) < 4.0
+            if near && p.from_uci(now.lines[1].moves[0]) is .Some(other) {
+                let why = tutor.coach.idea(p, other, now.lines[1], last).why
+                tip.plan.push(if why == idea.why { " ${p.san(other)} does the same." } else { " ${p.san(other)} is a good choice too: it $why." })
+                tip.good.push(other)
+            }
+        }
+    } else {
+        tip.plan = idea.nudge
+        if a.hint == 1 { tip.plan.push(" The piece to move is your ${tutor.coach.piece_on(p, m.from)}."); tip.look = m.from }
+    }
+    a.tip = tip
+}
+
+// Trying a mistake again
+
+/// Puts up the position before the next mistake at or after `from`, wrapping round.
+priv fn App.retry_from(mut a: App, from: u64) {
+    a.retry = .None
+    a.go(from)
+    let .Some(n) = a.next_error() else { return }
+    a.go(n - 1)
+    a.retry = .Some(Retry { ply: n - 1, note: "${a.review.number(n - 1)} ${a.review.plies[n - 1].san} was played here. Find a better move." })
+}
+
+priv fn App.try_again(mut a: App, m: tutor.chess.Move) {
+    let .Some(r) = std.mem.take(mut a.retry) else { return }
+    if a.review.plies[r.ply].move_ == m {
+        r.note = "${a.current().san(m)} is the move that was played. Look for something better."
+        a.retry = .Some(r)
+        return
+    }
+    r.tried = .Some(m)
+    r.note = "Checking ${a.current().san(m)}..."
+    a.retry = .Some(r)
+    a.follow()
+    a.judge_retry()
+}
+
+/// Says whether the answer was good, once Stockfish has looked at it.
+priv fn App.judge_retry(mut a: App) {
+    let .Some(r) = a.retry else { return }
+    let .Some(m) = r.tried else { return }
+    let p = a.current()
+    let q = p.play(m)
+    let .Some(before) = a.seen.lookup(p.fen()) else { return }
+    let after = a.seen.lookup(q.fen()) ?? tutor.engine.Analysis {}
+    if q.outcome() is .Playing && after.depth < GRADE_DEPTH { return }
+    let v = tutor.coach.judge(p, m, before, after, false)
+    let san = p.san(m)
+    let next = Retry { ply: r.ply }
+    if v.grade.is_error() {
+        next.note = "$san is not it. ${if v.grade is .Inaccuracy { "It is better, but there is something stronger still." } else { tutor.coach.cost(p, m, v, after) }} Try again."
+    } else {
+        next.done = true
+        let line = tutor.engine.Line { score: .Cp(0), moves: [] }
+        next.note = "Yes, $san! It ${tutor.coach.idea(p, m, line, .None).why}."
+    }
+    a.retry = .Some(next)
+    a.follow()
+}
+
+priv fn App.retry_show(mut a: App) {
+    let .Some(r) = a.retry else { return }
+    let p = a.current()
+    let .Some(now) = a.now() else { return }
+    if now.lines.is_empty() || now.lines[0].moves.is_empty() { return }
+    let .Some(m) = p.from_uci(now.lines[0].moves[0]) else { return }
+    let why = tutor.coach.idea(p, m, now.lines[0], .None).why
+    a.retry = .Some(Retry { ply: r.ply, done: true, note: "The best move was ${p.san(m)}: it $why." })
+}
+
+// Practising an opening
+
+priv fn App.start_drill(mut a: App, black: bool) {
+    let .Some(id) = a.opening else { return }
+    a.drill = .Some(Drill { line: a.book.study_line(id, DRILL_PLIES), black })
+    a.study = tutor.chess.Game.new()
+    a.flipped = black
+    a.drill_reply()
+    a.refresh()
+}
+
+pub fn App.drill_done(a: App) -> bool {
+    if a.drill is .Some(d) { a.study.at >= d.line.plies.len() } else { false }
+}
+
+/// Plays the other side's move of the line, if it is their turn.
+priv fn App.drill_reply(mut a: App) {
+    let .Some(d) = a.drill else { return }
+    if a.study.at < d.line.plies.len() && a.study.current().black_to_move != d.black {
+        a.study.push(d.line.plies[a.study.at].move_)
+    }
+}
+
+priv fn App.drill_move(mut a: App, m: tutor.chess.Move) {
+    let .Some(d) = std.mem.take(mut a.drill) else { return }
+    if a.study.at >= d.line.plies.len() { a.drill = .Some(d); return }
+    let due = d.line.plies[a.study.at].move_
+    if m == due {
+        d.tries = 0
+        d.note = ""
+        a.study.push(m)
+        a.drill = .Some(d)
+        a.drill_reply()
+        a.refresh()
+        return
+    }
+    let p = a.study.current()
+    let known = false
+    for b in a.book.moves(p) { if b.move_ == m { known = true } }
+    d.tries += 1
+    if d.tries == 1 { d.slips += 1 }
+    let piece = tutor.coach.kind_name(tutor.chess.kind_of(p.at(due.from)))
+    d.note = if known { "${p.san(m)} is a book move too, but it leaves this line. " } else { "${p.san(m)} is not the move here. " }
+    d.note.push(if d.tries == 1 { "Look for a $piece move." } else { "The line goes ${p.san(due)}." })
+    a.drill = .Some(d)
+    a.picked = tutor.chess.NO_SQ
+}
+
+/// The arrow that shows a move the student has missed twice.
+pub fn App.drill_hint(a: App) -> Option<tutor.chess.Move> {
+    let .Some(d) = a.drill else { return .None }
+    if d.tries >= 2 && a.study.at < d.line.plies.len() { .Some(d.line.plies[a.study.at].move_) } else { .None }
+}
+
+// Claude
+
+priv fn App.facts(a: App) -> tutor.coach.Facts {
+    let g = a.game().to_owned()
+    let p = g.current()
+    let opening = if a.book.opening_of(g) is .Some(id) { "${a.book.openings[id].eco} ${a.book.openings[id].name}" } else { "" }
+    let names = [m.san.clone() for m in a.book.moves(p)]
+    names.truncate(5)
+    let before: Option<tutor.engine.Analysis> = if g.at > 0 { a.seen.lookup(g.position_at(g.at - 1).fen()) } else { .None }
+    let verdict: Option<tutor.coach.Verdict> = if g.at > 0 && g.at <= a.verdicts.len() { a.verdicts[g.at - 1] } else { .None }
+    let student: Option<bool> = match a.mode {
+        .Play => .Some(a.student_black)
+        .Study => if a.drill is .Some(d) { .Some(d.black) } else { .None }
+        .Review => a.review_side()
+    }
+    tutor.coach.Facts {
+        game: g, student_black: student, opening, book_moves: std.text.join(names, ", ")
+        now: a.seen.lookup(p.fen()), before, verdict
+    }
+}
+
+/// Which side the chess.com user played in the game under review.
+pub fn App.review_side(a: App) -> Option<bool> {
+    let me = std.text.ascii_lower_str(a.settings.user)
+    if me.is_empty() { return .None }
+    if std.text.ascii_lower_str(a.review.tag("White")) == me { return .Some(false) }
+    if std.text.ascii_lower_str(a.review.tag("Black")) == me { return .Some(true) }
+    .None
+}
+
+priv fn App.ask(mut a: App, title: str, ask: str) {
+    a.coach_seq += 1
+    a.asking = true
+    a.coach_failed = false
+    a.coach_title = title.clone()
+    a.coach_text = ""
+    a.orders.push(.Coach(.Ask { seq: a.coach_seq, prompt: a.facts().text(ask) }))
+}
+
+/// `12. Nf3` for the last move on the board.
+pub fn App.last_move(a: App) -> str {
+    let g = a.game()
+    if g.at == 0 { return "" }
+    "${g.number(g.at - 1)} ${g.plies[g.at - 1].san}"
+}
+
+priv fn App.explain(mut a: App) {
+    if a.retry is .Some(r) {
+        if !r.done {
+            a.ask("A hint", "The student is looking for a better move than ${a.review.plies[r.ply].san} in this position. Give a hint about what to look for. Do not name the best move.")
+            return
+        }
+    }
+    let last = a.last_move()
+    let title = if last.is_empty() { "The starting position" } else { last }
+    let ask = if last.is_empty() { "Explain what both sides are aiming for in this position." } else { match a.mode {
+        .Study => "Explain the idea behind the last move and what each side wants in this opening position."
+        .Play => "Explain what matters in this position for the student. ${if a.settings.help == 2 { "If it is the student's turn, explain why the engine's first choice is good, and what to watch out for." } else { "If it is the student's turn, give a hint about what to look for without naming the best move." }}"
+        .Review => "Explain the last move: what it did, whether it was good, and what would have been better if it was not."
+    } }
+    a.ask(title, ask)
+}
+
+/// Explains the student's newest mistake once its grade is known.
+priv fn App.explain_mistake(mut a: App) {
+    if a.mode != .Play || !a.settings.explain_mistakes || a.asking || a.coach_route == "not connected" { return }
+    let n = a.play.plies.len()
+    if a.play.at != n { return }
+    for back in 1..3u64 {
+        if n < back || a.verdicts.len() < n { return }
+        let i = n - back
+        if a.play.position_at(i).black_to_move != a.student_black { continue }
+        let .Some(v) = a.verdicts[i] else { return }
+        let key = "${a.play.position_at(i).fen()} ${a.play.plies[i].move_.uci()}"
+        if !(v.grade is .Mistake | .Blunder) || key == a.explained { return }
+        a.explained = key
+        let title = "${a.play.number(i)} ${a.play.plies[i].san}"
+        // The facts describe the position right after the mistake.
+        let at = a.play.at
+        a.play.at = i + 1
+        a.ask(title, "The student just made this mistake in a live game. Explain gently what it allows and what the better idea was.")
+        a.play.at = at
+        return
+    }
+}
+
+// Opening games
+
+pub fn App.show(mut a: App, mode: Mode) {
+    if mode != .Play { a.stop_reply() }
+    a.retry = .None
+    a.mode = mode
+    a.flipped = match mode {
+        .Play => a.student_black
+        .Study => if a.drill is .Some(d) { d.black } else { false }
+        .Review => a.review_side() ?? false
+    }
+    a.refresh()
+    a.ask_reply()
+}
+
+/// Puts a finished game up for review.
+priv fn App.load_review(mut a: App, move g: tutor.chess.Game) {
+    a.review = g
+    a.reviewing = true
+    a.review_note = ""
+    a.tab = 2
+    a.show(.Review)
+}
+
+pub fn App.load_pgn(mut a: App, pgn: str) {
+    try { a.load_review(tutor.chess.Game.from_pgn(pgn)?) } catch {
+        tutor.chess.BadPgn { why } => a.review_note = "That is not a game this app can read: $why."
+        tutor.chess.BadFen { why } => a.review_note = "The game's starting position is broken: $why."
+    }
+}
+
+/// The next graded error after the cursor, wrapping round.
+pub fn App.next_error(a: App) -> Option<u64> {
+    let n = a.verdicts.len()
+    let side = a.review_side()
+    for k in 0..n {
+        let i = (a.review.at + k) % n
+        let .Some(v) = a.verdicts[i] else { continue }
+        let mine = if side is .Some(b) { a.review.position_at(i).black_to_move == b } else { true }
+        if mine && (v.grade is .Mistake | .Blunder) { return .Some(i + 1) }
+    }
+    .None
+}
+
+/// Average accuracy of one side, once every move is graded.
+pub fn App.accuracy(a: App, black: bool) -> Option<f64> {
+    let sum: f64 = 0.0
+    let n: u64 = 0
+    for i in 0..a.verdicts.len() {
+        let .Some(v) = a.verdicts[i] else { return .None }
+        if a.game().position_at(i).black_to_move != black { continue }
+        sum += tutor.coach.accuracy(v.loss)
+        n += 1
+    }
+    if n == 0 { .None } else { .Some(sum / n.to_f64()) }
+}
+
+pub fn App.count(a: App, black: bool, grade: tutor.coach.Grade) -> u64 {
+    let n: u64 = 0
+    for i in 0..a.verdicts.len() {
+        if a.verdicts[i] is .Some(v) { if v.grade == grade && a.game().position_at(i).black_to_move == black { n += 1 } }
+    }
+    n
+}
+
+priv fn App.connect(mut a: App, path: str) {
+    a.engine = .Starting
+    a.setup_note = ""
+    a.settings.engine = path.clone()
+    a.engine_path.set(path)
+    a.orders.push(.Engine(.Connect { path: path.clone() }))
+    a.orders.push(.Save)
+}
+
+/// Stockfish turned up at `path`, or nowhere.
+pub fn App.located(mut a: App, path: Option<str>) {
+    if path is .Some(p) { a.connect(p); return }
+    a.engine = .Missing
+    a.setup_note = "Stockfish was not found on this computer."
+}
+
+// Events
+
+pub fn App.on(mut a: App, move msg: Msg) {
+    match move msg {
+        .Tab(i) => {
+            a.tab = i
+            if i < 3 { a.show(match i { 0 => .Play, 1 => .Study, _ => .Review }) }
+        }
+        .Press(sq) => {
+            if !a.may_move() || sq > 63 { return }
+            let p = a.current()
+            let piece = p.at(sq)
+            let own = piece != tutor.chess.EMPTY && tutor.chess.is_black(piece) == p.black_to_move
+            if own {
+                // A second press on the picked piece puts it down again when released.
+                a.grab = .Some(Grab { from: sq })
+                a.picked = if a.picked == sq { tutor.chess.NO_SQ } else { sq }
+            } else if a.picked != tutor.chess.NO_SQ {
+                let from = a.picked
+                a.picked = tutor.chess.NO_SQ
+                a.try_move(from, sq)
+            }
+        }
+        .Drag { x, y } => if a.grab is .Some(g) {
+            if g.x == 0.0 && g.y == 0.0 { a.grab = .Some(Grab { x, y, ..g }); return }
+            let far = std.num.max(std.f32.abs(x - g.x), std.f32.abs(y - g.y)) > 0.012
+            if g.moving || far { a.grab = .Some(Grab { x, y, moving: true, ..g }) }
+        }
+        .Drop(sq) => {
+            let .Some(g) = a.grab else { return }
+            a.grab = .None
+            if !g.moving { return }
+            a.picked = tutor.chess.NO_SQ
+            if sq != g.from && sq < 64 && a.may_move() { a.try_move(g.from, sq) }
+        }
+        .Promote(kind) => {
+            let .Some((from, to)) = a.promoting else { return }
+            a.promoting = .None
+            a.make(tutor.chess.Move { from, to, promo: kind })
+        }
+        .CancelPromotion => a.promoting = .None
+        .Go(n) => a.go(n)
+        .Back => if a.game().at > 0 { a.go(a.game().at - 1) }
+        .Forward => a.go(a.game().at + 1)
+        .First => a.go(0)
+        .Last => a.go(a.game().plies.len())
+        .Flip => a.flipped = !a.flipped
+        .NewGame(black) => {
+            a.stop_reply()
+            a.student_black = black
+            a.play = tutor.chess.Game.new()
+            a.play_note = ""
+            a.show(.Play)
+        }
+        .Weaker => a.set_level(a.settings.level - 1)
+        .Stronger => a.set_level(a.settings.level + 1)
+        .TakeBack => {
+            a.stop_reply()
+            let g = a.play.clone()
+            g.at = g.plies.len()
+            if g.at > 0 { g.at -= 1 }
+            // Back to the student's own turn.
+            if a.engine_ready() && g.at > 0 && g.current().black_to_move != a.student_black { g.at -= 1 }
+            g.plies.truncate(g.at)
+            a.play = g
+            a.refresh()
+            a.ask_reply()
+        }
+        .Help(n) => {
+            a.settings.help = n
+            a.orders.push(.Save)
+            if n == 0 { a.held = false; a.paused = false }
+            a.advise()
+            a.ask_reply()
+        }
+        .MoreHint => { a.hint += 1; a.advise() }
+        .PlayOn => { a.paused = false; a.advise(); a.ask_reply() }
+        .Retry => a.retry_from(a.review.at)
+        .RetryNext => a.retry_from(if a.retry is .Some(r) { r.ply + 1 } else { a.review.at })
+        .RetryShow => a.retry_show()
+        .RetryStop => { a.retry = .None; a.refresh() }
+        .ToggleHints => { a.hints = !a.hints; a.live_fen = ""; a.follow() }
+        .ToggleAuto => { a.settings.explain_mistakes = !a.settings.explain_mistakes; a.orders.push(.Save) }
+        .ReviewThis => {
+            if a.play.plies.is_empty() { return }
+            let g = a.play.clone()
+            g.at = 0
+            g.tags = [("White", if a.student_black { "Stockfish" } else { "You" }), ("Black", if a.student_black { "You" } else { "Stockfish" })]
+            a.load_review(g)
+        }
+        .Search(c) => {
+            let _ = a.search.apply_change(c)
+            a.found = if a.search.value.trim().is_empty() { a.book.starters() } else { a.book.search(a.search.value, 60) }
+        }
+        .Open(id) => {
+            a.opening = .Some(id)
+            a.drill = .None
+            a.study = a.book.line(id)
+            a.study.at = a.study.plies.len()
+            a.refresh()
+        }
+        .CloseOpening => { a.opening = .None; a.drill = .None; a.refresh() }
+        .Drill(black) => a.start_drill(black)
+        .StopDrill => { a.drill = .None; a.refresh() }
+        .Follow(i) => {
+            let ms = a.book.moves(a.current())
+            if i < ms.len() { a.make(ms[i].move_) }
+        }
+        .User(c) => { let _ = a.user.apply_change(c) }
+        .Fetch => {
+            let name: str = a.user.value.trim()
+            if name.is_empty() || a.fetching { return }
+            a.fetching = true
+            a.review_note = ""
+            a.settings.user = name.clone()
+            a.orders.push(.Save)
+            a.orders.push(.Errand(.Player { user: name }))
+        }
+        .Older => if a.month + 1 < a.months.len() { a.load_month(a.month + 1) }
+        .Newer => if a.month > 0 { a.load_month(a.month - 1) }
+        .Load(i) => if i < a.entries.len() { a.load_pgn(a.entries[i].pgn.clone()) }
+        .Paste => a.orders.push(.ReadClipboard)
+        .CloseReview => { a.reviewing = false; a.retry = .None; a.review = tutor.chess.Game.new(); a.refresh() }
+        .NextError => if a.next_error() is .Some(n) { a.go(n) }
+        .Path(c) => { let _ = a.engine_path.apply_change(c) }
+        .Connect => {
+            // Windows' "Copy as path" wraps the path in quotes.
+            let path: str = a.engine_path.value.replace("\"", "").trim()
+            if !path.is_empty() { a.connect(path) }
+        }
+        .FindEngine => { a.setup_note = ""; a.orders.push(.FindEngine) }
+        .Install => {
+            if a.installing { return }
+            a.installing = true
+            a.setup_note = ""
+            a.orders.push(.Errand(.InstallStockfish { data_dir: "" }))
+        }
+        .Ask(c) => { let _ = a.question.apply_change(c) }
+        .Send => {
+            let q: str = a.question.value.trim()
+            if q.is_empty() { return }
+            a.question.set("")
+            a.ask(q, "The student asks: $q")
+        }
+        .Explain => a.explain()
+    }
+}
+
+priv fn App.go(mut a: App, n: u64) {
+    if a.drill is .Some(_) { return }
+    a.retry = .None
+    let g = a.game().to_owned()
+    g.at = std.num.min(n, g.plies.len())
+    a.put_game(g)
+    a.refresh()
+}
+
+priv fn App.set_level(mut a: App, n: u64) {
+    a.settings.level = std.num.clamp(n, 1, tutor.engine.LEVELS)
+    a.orders.push(.Save)
+}
+
+priv fn App.load_month(mut a: App, i: u64) {
+    if a.fetching { return }
+    a.month = i
+    a.fetching = true
+    a.orders.push(.Errand(.Month { url: a.months[i].clone() }))
+}
+
+priv fn App.remember(mut a: App, fen: str, move found: tutor.engine.Analysis) {
+    let known: u64 = if a.seen.get_view(fen) is .Some(s) { s.depth } else { 0 }
+    if found.lines.is_empty() || found.depth < known { return }
+    a.seen.insert(fen.clone(), found)
+}
+
+pub fn App.on_engine(mut a: App, move news: tutor.engine.News) {
+    match move news {
+        .Ready { name, .. } => {
+            a.engine = .Ready(name)
+            a.live_fen = ""
+            a.grading = []
+            a.refresh()
+            a.ask_reply()
+        }
+        .Failed { why } => {
+            a.engine = .Failed(why)
+            a.thinking = false
+            a.held = false
+            a.paused = false
+            a.advise()
+        }
+        .Live { seq, found } => {
+            if seq != a.live_seq { return }
+            let done = found.depth >= GRADE_DEPTH
+            let fen = a.live_fen.clone()
+            a.remember(fen, found)
+            if done { a.regrade(); a.judge_held(); a.judge_retry(); a.explain_mistake() } else { a.advise() }
+        }
+        .Reviewed { seq, index, found } => {
+            if seq != a.grade_seq || index >= a.grading.len() { return }
+            let fen = a.grading[index].clone()
+            a.remember(fen, found)
+            a.regrade()
+            a.judge_held()
+            a.explain_mistake()
+        }
+        .Reply { seq, found } => {
+            if seq != a.reply_seq || !a.thinking { return }
+            a.thinking = false
+            // The student may be looking back at an earlier move.
+            a.play.at = a.play.plies.len()
+            let roll = a.roll()
+            let choice = tutor.engine.pick(found, tutor.engine.level(a.settings.level), roll) ?? ""
+            let .Some(m) = a.play.current().from_uci(choice) else { return }
+            a.play.push(m)
+            a.refresh()
+        }
+    }
+}
+
+pub fn App.on_coach(mut a: App, move news: tutor.coach.News) {
+    match move news {
+        .Answer { seq, text } => if seq == a.coach_seq { a.asking = false; a.coach_text = text }
+        .Failed { seq, why } => if seq == a.coach_seq { a.asking = false; a.coach_failed = true; a.coach_text = why }
+    }
+}
+
+pub fn App.on_errand(mut a: App, move news: tutor.errand.News) {
+    match move news {
+        .Months { urls, .. } => { a.months = urls; a.month = 0 }
+        .Games { games, .. } => { a.entries = games; a.fetching = false }
+        .Installed { path } => { a.installing = false; a.connect(path) }
+        .Failed { why } => {
+            if a.installing { a.installing = false; a.setup_note = why } else { a.fetching = false; a.review_note = why }
+        }
+    }
+}

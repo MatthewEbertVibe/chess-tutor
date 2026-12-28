@@ -1,0 +1,102 @@
+/// Colours and the few controls the app is drawn with.
+namespace tutor.app
+
+pub struct Palette {
+    pub bg: ui.Color
+    pub panel: ui.Color
+    pub raised: ui.Color
+    pub line: ui.Color
+    pub text: ui.Color
+    pub muted: ui.Color
+    pub accent: ui.Color
+    pub light: ui.Color
+    pub dark: ui.Color
+    pub glow: ui.Color
+}
+
+priv fn hex(rgb: u32) -> ui.Color {
+    ui.Color.srgb(((rgb >> 16) & 255).to_u8(), ((rgb >> 8) & 255).to_u8(), (rgb & 255).to_u8(), 1.0)
+}
+
+/// A wooden board in a dim room.
+pub fn palette() -> Palette {
+    Palette {
+        bg: hex(0x16181B), panel: hex(0x1F2226), raised: hex(0x2B2F34), line: hex(0x3A3F46)
+        text: hex(0xECEAE4), muted: hex(0xA0A6AC), accent: hex(0x4FA37A)
+        light: hex(0xEAD9B9), dark: hex(0xA9805A), glow: hex(0xF2C14E)
+    }
+}
+
+pub fn grade_color(g: tutor.coach.Grade) -> ui.Color {
+    match g {
+        .Book => hex(0x9DB4D3)
+        .Best => hex(0x62C08E)
+        .Good => hex(0xA9C7A0)
+        .Inaccuracy => hex(0xE3CB5B)
+        .Mistake => hex(0xEB9B48)
+        .Blunder => hex(0xEE6C5F)
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Weight { Plain, Medium, Strong }
+
+priv fn ink(mut v: ui.View<Msg>, size: f32, weight: Weight, color: ui.Color) -> ui.StyleId {
+    let face = match weight { .Plain => ui.FACE_REGULAR, .Medium => ui.FACE_MEDIUM, .Strong => ui.FACE_SEMIBOLD }
+    v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) })
+}
+
+/// Body text that fills its column and wraps.
+priv fn body(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) {
+    let st = v.style(ui.Style { font: ui.Font { line_height: 20.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }, color: .Some(color) })
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+priv fn heading(mut v: ui.View<Msg>, key: str, text: str) {
+    let st = ink(mut v, 16.0, .Strong, palette().text)
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+@derive(Copy, Eq)
+priv enum Kind { Main, Plain, Quiet }
+
+/// A button; `w` of 0 fits its label.
+priv fn button(mut v: ui.View<Msg>, key: str, label: str, kind: Kind, w: f32, move msg: Msg) {
+    let c = palette()
+    let st = v.style(ui.Style {
+        pad: ui.Insets.xy(12.0, 7.0), radius: 7.0
+        font: ui.Font { align: .Center, ..ui.Font.sized(13.0, ui.FACE_MEDIUM) }
+        bg: .Some(match kind { .Main => c.accent, .Plain => c.raised, .Quiet => c.panel.with_alpha(0.0) })
+        hover_bg: .Some(match kind { .Main => hex(0x5DB68A), .Plain => hex(0x363B42), .Quiet => c.raised })
+        pressed_bg: .Some(match kind { .Main => hex(0x438D69), .Plain => hex(0x40464E), .Quiet => c.line })
+        color: .Some(match kind { .Main => hex(0x0D1512), .Plain => c.text, .Quiet => c.muted })
+    })
+    v.button_box(key, label, if w > 0.0 { .Fixed(w) } else { .Hug }, .Fixed(32.0), st, msg)
+}
+
+/// A labelled on/off row.
+priv fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+    let c = palette()
+    let text = ink(mut v, 13.5, .Plain, c.text)
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { c.accent } else { c.line }), pad: ui.Insets.all(3.0) })
+    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(hex(0xF4F2EC)) })
+    v.row(key, ui.Box { h: .Fixed(30.0), align: .Center, gap: 10.0 }) { mut v =>
+        v.on_click(msg)
+        v.describe(if on { ui.CHECKED } else { 0u8 }, label)
+        v.text("label", label, text)
+        v.space()
+        v.row("track", ui.Box { w: .Fixed(38.0), h: .Fixed(22.0), justify: if on { .End } else { .Start }, style: track }) { mut v =>
+            v.rect("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: knob })
+        }
+    }
+}
+
+priv fn field(mut v: ui.View<Msg>, key: str, label: str, f: ui.TextField, send: |move ui.FieldChange| -> Msg) {
+    let c = palette()
+    let id = v.scope_id().child(key)
+    let st = v.style(ui.Style {
+        pad: ui.Insets.xy(10.0, 6.0), radius: 7.0, focus_for: id, bg: .Some(c.bg), color: .Some(if f.value.is_empty() { c.muted } else { c.text })
+        border_w: 1.0, border: .Some(c.line), font: ui.Font.sized(13.5, ui.FACE_REGULAR)
+    })
+    v.text_field(key, label, f, .{ style: st }, |move x| send(move x))
+}

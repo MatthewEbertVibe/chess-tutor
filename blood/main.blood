@@ -1,0 +1,121 @@
+/// Opens the window and joins it to Stockfish, Claude, the network and the disk, each of which works
+/// on a thread of its own.
+namespace tutor
+
+priv const WIDTH: f32 = 1220.0
+priv const HEIGHT: f32 = 800.0
+/// Pieces are drawn once at this size and scaled down by the GPU.
+priv const PIECE_PX: u64 = 192
+
+/// The folder this app may write in.
+priv fn data_dir() -> str needs { std.sys.Env } { std.path.join(std.sys.config_dir() ?? ".", "chess-tutor") }
+
+priv fn load_settings(dir: str) -> tutor.app.Settings needs { std.sys.Fs } {
+    try { std.json.decode<tutor.app.Settings>(std.sys.Fs.read_text(std.path.join(dir, "settings.json"))?)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => tutor.app.Settings {}
+        std.json.Bad { .. } => tutor.app.Settings {}
+    }
+}
+
+priv fn save_settings(dir: str, s: tutor.app.Settings) needs { std.sys.Fs } {
+    try { std.sys.write_text(std.path.join(dir, "settings.json"), std.json.encode(s))? } catch { std.sys.IoError { .. } => () }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost } {
+        let dir = data_dir()
+        try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => () }
+        let app = tutor.app.App.new(tutor.book.Book.load(), load_settings(dir))
+        app.can_install = std.os.target() is .Windows
+        let route = tutor.coach.route()
+        app.coach_route = route.label()
+        let seed = std.sys.Random.bytes(8) ?? []
+        for b in seed { app.dice = (app.dice << 5) ^ (app.dice >> 59) ^ b.to_u64() }
+        if app.dice == 0 { app.dice = 1 }
+
+        let engine: std.sync.Channel<tutor.engine.Job> = std.sync.Channel.new(0)
+        let engine_news: std.sync.Channel<tutor.engine.News> = std.sync.Channel.new(0)
+        let coach: std.sync.Channel<tutor.coach.Job> = std.sync.Channel.new(0)
+        let coach_news: std.sync.Channel<tutor.coach.News> = std.sync.Channel.new(0)
+        let errands: std.sync.Channel<tutor.errand.Job> = std.sync.Channel.new(0)
+        let errand_news: std.sync.Channel<tutor.errand.News> = std.sync.Channel.new(0)
+        let code: u8 = 0
+        scope {
+            let t1 = fork { tutor.engine.serve(engine, engine_news) }
+            let t2 = fork { tutor.coach.serve(coach, coach_news, route, dir) }
+            let t3 = fork { tutor.errand.serve(errands, errand_news) }
+            code = run(mut app, dir, engine, engine_news, coach, coach_news, errands, errand_news)
+            let _ = engine.send(.Quit)
+            let _ = coach.send(.Quit)
+            let _ = errands.send(.Quit)
+            let _ = std.tasks.Task.join(move t1)
+            let _ = std.tasks.Task.join(move t2)
+            let _ = std.tasks.Task.join(move t3)
+        }
+        std.sync.Channel.release(move engine)
+        std.sync.Channel.release(move engine_news)
+        std.sync.Channel.release(move coach)
+        std.sync.Channel.release(move coach_news)
+        std.sync.Channel.release(move errands)
+        std.sync.Channel.release(move errand_news)
+        code
+    }
+}
+
+priv fn run(
+    mut app: tutor.app.App, dir: str,
+    engine: std.sync.Channel<tutor.engine.Job>, engine_news: std.sync.Channel<tutor.engine.News>,
+    coach: std.sync.Channel<tutor.coach.Job>, coach_news: std.sync.Channel<tutor.coach.News>,
+    errands: std.sync.Channel<tutor.errand.Job>, errand_news: std.sync.Channel<tutor.errand.News>,
+) -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
+    let sh = ui.Window.open(WIDTH, HEIGHT, "Chess Tutor", .Dark, .Standard {})
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let _ = sh.set_min_size(960.0, 640.0)
+    load_pieces(mut app, mut sh)
+    let w = ui.Scene.open<tutor.app.Msg>(1024, WIDTH, HEIGHT)
+    let ev: Vec<ui.engine.HostEvent> = Vec.filled(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    let text = ui.OutlineText {}
+    if app.settings.engine.is_empty() { app.orders.push(.FindEngine) } else { app.on(.Connect) }
+    app.refresh()
+    let was_moving = true
+    loop {
+        let changed = false
+        while engine_news.try_recv().ok() is .Some(n) { app.on_engine(n.clone()); changed = true }
+        while coach_news.try_recv().ok() is .Some(n) { app.on_coach(n.clone()); changed = true }
+        while errand_news.try_recv().ok() is .Some(n) { app.on_errand(n.clone()); changed = true }
+        for order in std.mem.take(mut app.orders) {
+            changed = true
+            match order {
+                .Engine(job) => { let _ = engine.send(job.clone()) }
+                .Coach(job) => { let _ = coach.send(job.clone()) }
+                .Errand(.InstallStockfish { .. }) => { let _ = errands.send(.InstallStockfish { data_dir: dir.clone() }) }
+                .Errand(job) => { let _ = errands.send(job.clone()) }
+                .FindEngine => app.located(tutor.engine.find(dir))
+                .ReadClipboard => {
+                    let pgn = sh.clipboard_read() ?? ""
+                    if pgn.trim().is_empty() { app.review_note = "The clipboard is empty. Copy a game's PGN first." } else { app.load_pgn(pgn) }
+                }
+                .Save => save_settings(dir, app.settings)
+            }
+        }
+        if changed { w.invalidate() }
+        let kind = w.step_host_with(app, mut sh, tutor.app.draw)
+        // An unchanged window is left alone, so that a resting app costs nothing to show.
+        let moving = w.wants_frame()
+        if !(kind is .Idle) || moving != was_moving || sh.has_pending_submit() { let _ = sh.present(mut w, kind, moving) }
+        was_moving = moving
+        let open = sh.poll_inputs_with(30, mut ev.items.slice_mut(0, 32), mut w, mut app, text, tutor.app.draw) { mut s, move msg, move cmds =>
+            s.on(msg)
+            cmds
+        }
+        if !open { return 0 }
+    }
+}
+
+priv fn load_pieces(mut app: tutor.app.App, mut sh: ui.Window) needs { ui.WindowHost } {
+    for source in tutor.data.PIECES {
+        let made = try { svg.render(source, PIECE_PX, PIECE_PX)? } catch { _ => return }
+        app.pieces.push(sh.upload_image(made.pixels, PIECE_PX, PIECE_PX))
+    }
+}

@@ -1,0 +1,33 @@
+namespace tutor.coach
+
+test "the API request survives curl's config quoting" {
+    let r = api_request("k-1", "Why \"Nf3\"?\nTell me")
+    assert r.contains("header = \"x-api-key: k-1\"\n")
+    assert r.contains("Why \\\\\\\"Nf3\\\\\\\"?\\\\nTell me")
+    assert r.lines().len() == 6
+}
+
+test "API replies give text, refusals and errors" {
+    assert read_api(r#"{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"Hi "}],"stop_reason":"end_turn"}"#, 200)? == "Hi"
+    assert (try read_api(r#"{"content":[],"stop_reason":"refusal"}"#, 200)).is_err()
+    let why = try { read_api(r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#, 401)? } catch { NoAnswer { why } => why }
+    assert why == "The Claude API answered 401: invalid x-api-key"
+    assert (try read_api("<html>", 502)).is_err()
+}
+
+test "an answer comes back from a program, and a newer question replaces it" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host } {
+        let jobs: std.sync.Channel<Job> = std.sync.Channel.new(0)
+        let held: Option<Job> = .None
+        let echo = std.sys.command("/bin/cat")
+        let (text, ok) = converse(echo, "hello", jobs, mut held) ?? ("", false)
+        let _ = jobs.send(.Ask { seq: 2, prompt: "next" })
+        let slow = std.sys.command("/bin/sleep")
+        std.sys.arg(mut slow, "20")
+        let _ = converse(slow, "", jobs, mut held) ?? ("", false)
+        std.sync.Channel.release(move jobs)
+        assert ok && text == "hello"
+        assert held is .Some(.Ask { seq: 2, .. })
+    }
+}
