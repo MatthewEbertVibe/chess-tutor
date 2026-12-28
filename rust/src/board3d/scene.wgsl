@@ -98,13 +98,13 @@ fn lit(world: vec3<f32>, n: vec3<f32>) -> f32 {
     let uv = at.xy * vec2(0.5, -0.5) + 0.5;
     let texel = 1.0 / vec2<f32>(textureDimensions(shadow_map));
     var sum = 0.0;
-    for (var y = -2; y <= 2; y++) {
-        for (var x = -2; x <= 2; x++) {
-            let off = vec2(f32(x), f32(y)) * texel * 1.4;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let off = vec2(f32(x), f32(y)) * texel * 1.9;
             sum += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + off, at.z - 0.0012);
         }
     }
-    return sum / 25.0;
+    return sum / 9.0;
 }
 
 /// How open the board is to the room at a point, with pieces standing about.

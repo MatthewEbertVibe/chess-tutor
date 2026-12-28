@@ -114,12 +114,14 @@ user32.SetForegroundWindow(hwnd)
 time.sleep(3)
 shot("1-start")
 
-# Only the Rust app has a 3D board: turn it, then go back to the flat one.
+# Only the Rust app has a 3D board: turn it, then go back to the flat one. The runner has no graphics
+# card, so each picture of it takes seconds to draw.
 if folder == "chess-tutor-rust":
-    click(570, 760, 2)
+    click(570, 760, 8)
     drag(370, 400, 470, 380)
+    time.sleep(10)
     shot("1b-3d-board")
-    click(570, 760)
+    click(570, 760, 4)
 
 # Fetch Stockfish through the app itself. The button moves down when there is a note above it.
 tab(3)
@@ -156,9 +158,9 @@ if "rust" in folder:
     click(765, 86, 1)
     click(1128, 142, 1.5)
     shot("5-map")
-    click(570, 760, 1.5)
+    click(570, 760, 10)
     shot("5-map-3d")
-    click(570, 760)
+    click(570, 760, 4)
 else:
     click(900, 190, 1.5)
     shot("5-opening")
@@ -176,9 +178,9 @@ click(920, 89)
 click(1000, 200, 4)
 shot("7-review-moves")
 if "rust" in folder:
-    click(570, 760, 1.5)
+    click(570, 760, 10)
     shot("7-review-3d")
-    click(570, 760)
+    click(570, 760, 4)
 click(1122, 710, 25)
 shot("8-claude")
 

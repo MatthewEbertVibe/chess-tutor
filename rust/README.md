@@ -68,5 +68,5 @@ To look at the 3D board without opening a window, set `BOARD_SHOTS` to a folder 
 | `view.rs`, `board.rs`, `look.rs` | The pages, the board and the controls, drawn with `egui`           |
 | `review_page.rs`, `badge.rs`     | The Review tab with its graphs, and the badges for move grades     |
 | `system.rs`                      | Settings, programs and HTTPS                                       |
-| `openings/`                      | Lessons, practice, the map, and how well each line is known       |
-| `board3d/`                       | The 3D board: its shapes, camera and `wgpu` renderer              |
+| `openings/`                      | Lessons, practice, the map, and how well each line is known        |
+| `board3d/`                       | The 3D board: its shapes, camera and `wgpu` renderer               |
