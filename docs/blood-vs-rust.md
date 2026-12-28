@@ -20,7 +20,7 @@ On the GitHub Windows machine:
 | Step                  | Blood                           | Rust                      |
 | --------------------- | ------------------------------- | ------------------------- |
 | Install the tools     | about 80 s with LLVM uncached   | 20 s                      |
-| Build, with downloads | 39 to 60 s over six runs        | 252 and 344 s in two runs |
+| Build, with downloads | 39 to 60 s over seven runs      | 252 and 344 s in two runs |
 | Finished program      | 3.3 MB, plus `vcruntime140.dll` | 19.7 MB, one file         |
 
 Rust compiles about 200 packages from source the first time, most of them for the window and graphics.
@@ -43,6 +43,7 @@ This is not a fair race. The Rust version was a port: the design, the wording, t
 - The first Windows build failed because packages must be fetched in a separate step.
 - The board did not resize with the window at first: one of two ways to read the window's size does not trigger a redraw.
 - Openings and piece drawings are turned into source files by a generator that has to be run again when they change.
+- Unpacking Stockfish depends on Windows' own `tar`, called by its full path, because Git's `tar` cannot read zip files.
 - Building on Windows also needs LLVM 21, and the program needs a Microsoft DLL beside it.
 
 These come from the code, commits and CI runs. Problems fixed before the first commit left no trace.
