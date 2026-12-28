@@ -6,7 +6,7 @@ Chess Tutor is a local [MCP](https://modelcontextprotocol.io) server. It keeps t
 
 ![Chess Tutor: the board, coach panel, opening book and move list](docs/images/board.jpg)
 
-> **Windows desktop app:** [`blood/`](blood/README.md) holds a second version of this tutor, a native window written in the Blood language, with chess.com game review.
+> **Windows desktop app:** [`blood/`](blood/README.md) holds a second version of this tutor, a native window written in the Blood language, with chess.com game review. [`rust/`](rust/README.md) holds the same app in Rust, and [this page](docs/blood-vs-rust.md) compares the two.
 
 ## Features
 
