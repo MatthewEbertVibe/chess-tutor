@@ -440,7 +440,7 @@ priv fn App.advise(mut a: App) {
             tip.said = match v.grade {
                 .Book => "$san is a well-known opening move."
                 .Best => "$san was the best move here."
-                .Good => "$san is a good move."
+                .Good => if better.is_empty() { "$san is fine." } else { "$san is fine, though $better was the first choice." }
                 .Inaccuracy => if better.is_empty() { "$san is playable, but there was better." } else { "$san is playable, but $better was stronger." }
                 .Mistake => "$san is a mistake."
                 .Blunder => "$san is a blunder."
