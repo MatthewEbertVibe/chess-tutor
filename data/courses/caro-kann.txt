@@ -1,0 +1,61 @@
+# Caro-Kann Defense
+key caro-kann
+side black
+shelf e4
+level Best first defence
+about Support ...d5 with the c-pawn, and get your light-squared bishop out before you close the door with ...e6. Solid, with few traps to fear.
+plan Bring the c8 bishop to f5 or g4 before you play ...e6.
+plan Strike at White's centre later with ...c5.
+plan Trade a few pieces. Your pawn structure is healthy, so endgames suit you.
+watch When your bishop is on g6 and White plays h4, make room for it with ...h6.
+
+## The classical line
+about White protects e4 with a knight, and you trade and develop.
+e4 | White takes the centre.
+c6 | You prepare to challenge e4 and to take back with a pawn. {c6d5}
+d4 | White builds a full centre.
+d5 | Now you attack e4. {d5e4}
+Nc3 | White protects the pawn. {c3e4}
+dxe4 | You take, and the centre opens a little.
+Nxe4 | The knight takes back.
+Bf5 | Your bishop comes out with an attack on the knight. This is the point of the whole opening. {f5e4}
+Ng3 | The knight moves and hits your bishop. {g3f5}
+Bg6 | You step back and stay on the good diagonal. {g6c2}
+h4 | White wants to trap the bishop with h5. {h4h5}
+h6 | You make a hole on h7 for it. {g6h7}
+Nf3 | White develops and eyes e5.
+Nd7 | You develop and stop Ne5. {d7e5}
+h5 | White takes more space.
+Bh7 | The bishop is safe.
+Bd3 | White offers a trade.
+Bxd3 | You accept, because your bishop has done its job.
+Qxd3 | The queen takes back.
+e6 | Now this is fine, because the bishop is no longer behind the pawns. Next come ...Ngf6, ...Be7 and castling.
+
+## The advance
+about White pushes past you. Develop the bishop, then attack the base of the chain.
+> e4 c6 d4 d5
+e5 | White grabs space.
+Bf5 | The bishop comes out first, as always. {f5c2}
+Nf3 | White develops calmly.
+e6 | You build a firm chain. The bishop is already outside it.
+Be2 | White gets ready to castle.
+c5 | Hit the pawn that holds up e5. {c5d4}
+Be3 | White protects d4. {e3d4}
+cxd4 | You trade to open the c-file.
+Nxd4 | The knight takes back and looks at your bishop. {d4f5}
+Ne7 | You protect the bishop and get ready for ...Nbc6. {e7f5}
+
+## The exchange
+about White trades pawns at once. Copy good development and you are equal.
+> e4 c6 d4 d5
+exd5 | White releases the tension.
+cxd5 | You take towards the centre and get a half-open c-file.
+Bd3 | White stops ...Bf5.
+Nc6 | You attack d4. {c6d4}
+c3 | White protects it.
+Nf6 | You develop and guard e4 and g4.
+Bf4 | White gets the bishop out.
+Bg4 | You find another good square for your bishop. {g4d1}
+Qb3 | White attacks b7 and d5 now that the bishop has left c8. {b3b7 b3d5}
+Qd7 | You protect b7. Later, push ...b5 and ...b4 to attack White's queenside pawns. {d7b7}

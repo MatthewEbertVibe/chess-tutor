@@ -1,0 +1,55 @@
+# King's Indian Defense
+key kings-indian
+side black
+shelf d4
+level For attacking players
+about Let White build a big centre, castle quickly, then hit back with ...e5. When the centre closes, you attack the king.
+plan Play ...e5, and after d5 bring the pawns forward with ...f5.
+plan Bring your knights and pawns towards White's king.
+plan Keep the g7 bishop. It is your best defender and later a strong attacker.
+watch White is faster on the queenside. Don't go slowly: start ...f5 as soon as the centre closes.
+
+## The classical line
+about The centre locks, White goes left and you go right.
+d4 | White takes the centre.
+Nf6 | You stop e4 for now. {f6e4}
+c4 | White takes more space.
+g6 | You prepare to put the bishop on the long diagonal. {f8g7}
+Nc3 | White prepares e4.
+Bg7 | The bishop waits behind the knight. When the knight moves, the long diagonal opens.
+e4 | White has a big centre.
+d6 | You stop e5 and prepare your own ...e5. {d6e5}
+Nf3 | White develops.
+O-O | You castle first. The centre can wait.
+Be2 | White prepares to castle.
+e5 | You strike. {e5d4}
+O-O | White castles. Taking on e5 only leads to an even queen trade.
+Nc6 | You press on d4, so White has to decide. {c6d4}
+d5 | White closes the centre and hits the knight. {d5c6}
+Ne7 | It heads for the kingside. {e7g6}
+Ne1 | White gets ready for Nd3 and c5.
+Nd7 | You clear the way for the f-pawn. Next comes ...f5, and then ...f4 and ...g5 against White's king. {f7f5}
+
+## Against the Sämisch
+about White props up e4 with f3. Attack d4 from the other side.
+> d4 Nf6 c4 g6 Nc3 Bg7 e4 d6
+f3 | White makes e4 solid and plans Be3 and Qd2.
+O-O | You castle.
+Be3 | White develops and protects d4.
+c5 | You hit d4 while White's king is still in the centre. {c5d4}
+Nge2 | White supports d4 again. {e2d4}
+Nc6 | Another attacker. If White pushes d5, your knight jumps to e5. {c6d4 c6e5}
+
+## Against the fianchetto
+about White's king is well protected here, so play in the centre.
+> d4 Nf6 c4 g6
+Nf3 | White develops first.
+Bg7 | Your bishop takes its place on the long diagonal.
+g3 | White will put a bishop on g2.
+O-O | You castle.
+Bg2 | The bishop guards White's king.
+d6 | You prepare ...e5. {d6e5}
+O-O | White castles.
+Nbd7 | You support ...e5. {d7e5}
+Nc3 | White develops.
+e5 | You take your share of the centre. Next come ...Re8 or ...a6, keeping up the pressure on d4. {e5d4}

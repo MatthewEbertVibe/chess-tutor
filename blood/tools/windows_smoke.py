@@ -145,8 +145,20 @@ time.sleep(6)
 shot("4-play")
 
 tab(1)
-click(900, 190, 1.5)
-shot("5-opening")
+if "rust" in folder:
+    shot("5-openings")
+    click(950, 270, 1.5)
+    shot("5-course")
+    click(950, 420, 1.5)
+    click(756, 268)
+    shot("5-lesson")
+    click(765, 86, 1)
+    click(765, 86, 1)
+    click(1128, 142, 1.5)
+    shot("5-map")
+else:
+    click(900, 190, 1.5)
+    shot("5-opening")
 
 # chess.com may turn a data centre away, so this step only shows what happened.
 tab(2)

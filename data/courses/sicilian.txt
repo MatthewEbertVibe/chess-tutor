@@ -1,0 +1,73 @@
+# Sicilian Defense
+key sicilian
+side black
+shelf e4
+level Sharp and popular
+about Trade your c-pawn for White's d-pawn. You get an extra centre pawn and the open c-file. White gets quick development and attacking chances.
+plan Put a rook on the c-file and press on c4 and c2.
+plan Expand on the queenside with ...a6 and ...b5.
+plan Prepare ...d5. If you can play it safely, you usually have a fine game.
+watch White will attack your king. Finish development and castle before you go looking for pawns.
+
+## The Najdorf
+about The most famous line of all. The little move ...a6 keeps your options open.
+e4 | White takes the centre.
+c5 | You fight for d4 from the side, so the position is never symmetrical. {c5d4}
+Nf3 | White prepares d4.
+d6 | You control e5 and open a path for the c8 bishop. {d6e5}
+d4 | White opens the centre.
+cxd4 | You trade a side pawn for a centre pawn.
+Nxd4 | White has a strong knight and more space.
+Nf6 | You attack e4, so White has to protect it. {f6e4}
+Nc3 | White protects e4 and blocks the c-pawn. {c3e4}
+a6 | You keep White's pieces off b5 and prepare ...b5. {b5}
+Be2 | A calm developing move.
+e5 | Now you push the knight away and take space. {e5d4}
+Nb3 | The knight steps back.
+Be7 | You prepare to castle. d5 looks weak, but your pieces will watch it. {d5}
+O-O | White castles.
+O-O | You are safe. Continue with ...Be6 and ...Nbd7, and look for ...b5 or ...d5.
+
+## Against the English Attack
+about White castles queenside and charges with the g-pawn. Get your counterplay ready.
+> e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6
+Be3 | White plans f3, Qd2 and castling queenside.
+e5 | You gain space with an attack on the knight. {e5d4}
+Nb3 | It retreats.
+Be6 | You develop and add control of d5. {e6d5}
+f3 | White supports e4 and prepares g4.
+Be7 | You get ready to castle.
+Qd2 | White clears the back rank.
+O-O | You castle on the opposite side to White, so both players will attack.
+O-O-O | White's king goes to the queenside.
+Nbd7 | You develop and support ...b5 and ...Nb6. Push your a- and b-pawns fast, because White is coming with g4. {b7b5}
+
+## Against the Alapin
+about White plays c3 to build a pawn centre. Hit e4 before d4 arrives.
+> e4 c5
+c3 | White wants d4 with a pawn ready to take back. {c3d4}
+Nf6 | You attack e4 while White's knight can't come to c3. {f6e4}
+e5 | White pushes the knight. {e5f6}
+Nd5 | It goes to a strong square.
+d4 | White takes the centre.
+cxd4 | You trade.
+Nf3 | White develops before taking back.
+Nc6 | You develop and add pressure on e5. {c6e5}
+cxd4 | White has a full centre.
+d6 | You attack it at once. {d6e5}
+Bc4 | White hits your knight. {c4d5}
+Nb6 | The knight steps away and attacks the bishop. {b6c4}
+
+## Against the closed line
+about White goes slowly with g3. Mirror the setup and take the dark squares.
+> e4 c5
+Nc3 | White does not plan an early d4.
+Nc6 | You take control of d4. {c6d4}
+g3 | White will put the bishop on g2.
+g6 | You do the same on your side.
+Bg2 | The bishop supports e4.
+Bg7 | Yours looks at d4 and b2. {g7d4}
+d3 | White protects e4.
+d6 | You control e5.
+Be3 | White prepares Qd2 and Bh6.
+e5 | You lock down d4. Next come ...Nge7 and castling, then ...Nd4 or ...f5. {d4}

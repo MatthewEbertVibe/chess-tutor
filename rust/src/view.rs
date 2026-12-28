@@ -7,16 +7,17 @@ use eframe::egui::{
 };
 
 use crate::{
-    app::{App, Drill, Engine, Mode, Tab},
+    app::{App, Engine, Mode, Tab},
     board, board3d,
-    chess::{self, Game, Outcome},
+    chess::{Game, Outcome},
     chesscom::{day, month_name},
     coach::review::{Grade, line_text, side_name},
     engine::uci,
     look::{
-        ACCENT, BG, GLOW, IVORY, LINE, MUTED, PANEL, TEXT, at_right, button, choice, field, field_row, grade_color,
-        list, list_row, main_button, note, panel, quiet_button, strong, toggle,
+        ACCENT, BG, GLOW, IVORY, LINE, MUTED, PANEL, TEXT, at_right, button, choice, field_row, grade_color, list,
+        list_row, main_button, note, panel, quiet_button, strong, toggle,
     },
+    openings::{self, study::Page},
 };
 
 /// The least width of the right-hand column.
@@ -50,13 +51,15 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     ui.scope_builder(UiBuilder::new().max_rect(right), |ui| {
         ui.spacing_mut().item_spacing.y = 12.0;
         tabs(ui, app);
-        if app.tab != Tab::Setup {
+        // The library needs the whole column, and has no position to ask about.
+        let coached = app.tab != Tab::Setup && (app.tab != Tab::Openings || app.openings.page != Page::Library);
+        if coached {
             egui::Panel::bottom("coach").frame(panel(12)).show_separator_line(false).resizable(false).show(ui, |ui| {
                 coach(ui, app);
             });
         }
         let mut page = ui.available_rect_before_wrap();
-        if app.tab != Tab::Setup {
+        if coached {
             // Room above the coach.
             page.max.y -= 12.0;
         }
@@ -64,7 +67,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             ui.set_clip_rect(page.intersect(ui.clip_rect()));
             match app.tab {
                 Tab::Play => play(ui, app),
-                Tab::Openings => study(ui, app),
+                Tab::Openings => openings::page::show(ui, app),
                 Tab::Review if app.reviewing => report(ui, app),
                 Tab::Review => games(ui, app),
                 Tab::Setup => setup(ui, app),
@@ -135,7 +138,7 @@ fn steps(ui: &mut Ui, app: &mut App) {
             }
             return;
         }
-        if app.drill.is_none() {
+        if app.mode != Mode::Study || !matches!(app.openings.page, Page::Library | Page::Practice) {
             let at = app.game().at;
             for (name, to) in [("Start", 0), ("Back", at.saturating_sub(1)), ("Next", at + 1), ("End", usize::MAX)] {
                 if ui.add(egui::Button::new(name).min_size(vec2(58.0, 32.0))).clicked() {
@@ -306,7 +309,7 @@ fn lines(ui: &mut Ui, app: &App) {
 }
 
 /// The moves of the game on the board, with their grades.
-fn moves(ui: &mut Ui, app: &mut App) {
+pub fn moves(ui: &mut Ui, app: &mut App) {
     if let Some(opening) = app.book.opening_of(app.game()) {
         note(ui, opening.name, MUTED);
     }
@@ -362,107 +365,6 @@ fn move_button(ui: &mut Ui, app: &App, i: usize) -> bool {
         response.scroll_to_me(None);
     }
     response.clicked()
-}
-
-// Openings
-
-fn study(ui: &mut Ui, app: &mut App) {
-    let Some(id) = app.opening else {
-        let hint = format!("Search {} openings by name or ECO code", app.book.openings.len());
-        if field(ui, &hint, &mut app.search).changed() {
-            app.search_changed();
-        }
-        let mut open = None;
-        let height = ui.available_height();
-        list(ui, "openings", height, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            if app.found.is_empty() {
-                note(ui, "No opening matches that search.", MUTED);
-            }
-            for &id in &app.found {
-                let opening = &app.book.openings[id];
-                if list_row(ui, &format!("{}  {}", opening.eco, opening.name), opening.pgn) {
-                    open = Some(id);
-                }
-            }
-        });
-        if let Some(id) = open {
-            app.open(id);
-        }
-        return;
-    };
-    ui.horizontal(|ui| {
-        if button(ui, "All openings") {
-            app.close_opening();
-        }
-        if app.drill.is_some() {
-            at_right(ui, |ui| {
-                if quiet_button(ui, "Stop practising") {
-                    app.stop_drill();
-                }
-            });
-        }
-    });
-    let opening = &app.book.openings[id];
-    ui.label(strong(format!("{}  {}", opening.eco, opening.name), 16.0));
-    if let Some(drill) = app.drill.clone() {
-        practice(ui, app, &drill);
-        moves(ui, app);
-        return;
-    }
-    ui.horizontal(|ui| {
-        for (name, side) in [("Practise as White", Color::White), ("Practise as Black", Color::Black)] {
-            if main_button(ui, name) {
-                app.start_drill(side);
-            }
-        }
-    });
-    let mut follow = None;
-    let next = app.book.moves(app.board());
-    if !next.is_empty() {
-        note(ui, "Book moves from here", MUTED);
-        list(ui, "next", next.len().min(4) as f32 * 44.0 + 14.0, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            for m in next {
-                let lines = format!("{} {}", m.weight, if m.weight == 1 { "line" } else { "lines" });
-                let named = app.book.name_of(&chess::after(app.board(), m.mv));
-                let detail = named.map_or_else(|| lines.clone(), |o| format!("{}, {lines}", o.name));
-                if list_row(ui, m.san, &detail) {
-                    follow = Some(m.mv);
-                }
-            }
-        });
-    }
-    if let Some(mv) = follow {
-        app.make(mv);
-    }
-    moves(ui, app);
-}
-
-fn practice(ui: &mut Ui, app: &mut App, drill: &Drill) {
-    if app.drill_due().is_some() {
-        let (at, all) = (app.study.at / 2 + 1, drill.line.plies.len().div_ceil(2));
-        let side = side_name(drill.side);
-        note(ui, format!("Play {side}'s next move from memory. Move {at} of {all}."), TEXT);
-        if !drill.note.is_empty() {
-            note(ui, &drill.note, grade_color(Grade::Mistake));
-        }
-        return;
-    }
-    let done = match drill.slips {
-        0 => "Line complete with no slips.".to_owned(),
-        1 => "Line complete with 1 slip.".to_owned(),
-        n => format!("Line complete with {n} slips."),
-    };
-    note(ui, done, TEXT);
-    ui.horizontal(|ui| {
-        if main_button(ui, "Practise again") {
-            app.start_drill(drill.side);
-        }
-        if button(ui, "Play the other side") {
-            app.start_drill(!drill.side);
-        }
-    });
 }
 
 // Review

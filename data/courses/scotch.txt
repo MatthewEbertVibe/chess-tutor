@@ -1,0 +1,58 @@
+# Scotch Game
+key scotch
+side white
+shelf white
+level Open and direct
+about Open the centre on move three and get your pieces out fast. There is much less to learn than in the Ruy Lopez.
+plan Use your space in the centre and develop quickly.
+plan Castle, then put a rook on the e-file.
+plan Pin the f6 knight with Bg5 when you can.
+watch The knight on d4 is a target. Before every move, check that it is protected.
+
+## The Scotch Four Knights
+about The soundest line for both sides, with natural moves throughout.
+e4 | You take the centre. {d5 f5}
+e5 | Black answers in the middle.
+Nf3 | You attack e5. {f3e5}
+Nc6 | Black defends it. {c6e5}
+d4 | You open the centre right away. {d4e5}
+exd4 | Black takes, since e5 was attacked twice.
+Nxd4 | The knight stands well in the middle. {d4c6}
+Nf6 | Black attacks e4. {f6e4}
+Nc3 | You protect e4 and develop. {c3e4}
+Bb4 | Black pins the knight, so e4 is loose again. {b4c3}
+Nxc6 | You trade first, so that Bd3 won't leave this knight without protection.
+bxc6 | Black takes back with the b-pawn and keeps a pawn that can support ...d5.
+Bd3 | You protect e4 and prepare to castle. {d3e4}
+d5 | Black frees the position. {d5e4}
+exd5 | You trade the tension away.
+cxd5 | Black has a strong pawn on d5, and it is also something to aim at.
+O-O | Your king is safe.
+O-O | So is Black's.
+Bg5 | The pin puts pressure on the knight that protects d5. {g5f6}
+
+## Against 4...Bc5
+about Black attacks the knight with the bishop and the queen. Hold d4 firmly.
+> e4 e5 Nf3 Nc6 d4 exd4 Nxd4
+Bc5 | Black attacks the knight on d4. {c5d4}
+Be3 | You protect it, and set up a threat: Nxc6 would uncover your bishop against c5. {e3c5}
+Qf6 | A second attacker on d4, looking at f2 as well. {f6d4}
+c3 | A pawn makes d4 rock solid. {c3d4}
+Nge7 | Black develops without blocking the queen.
+Bc4 | The bishop comes out and looks at f7. {c4f7}
+O-O | Black castles.
+O-O | You are safe, with more space in the centre.
+
+## Against 4...Qh4
+about Black grabs a pawn with the queen. You get a lead in development and an attack.
+> e4 e5 Nf3 Nc6 d4 exd4 Nxd4
+Qh4 | The queen attacks e4 very early. {h4e4}
+Nc3 | You protect it by developing. {c3e4}
+Bb4 | Black pins the knight, so e4 is loose. {b4c3}
+Be2 | You let the pawn go and develop instead.
+Qxe4 | Black takes it.
+Nb5 | You threaten a fork on c7. {b5c7}
+Bxc3+ | Black removes one of your knights with check.
+bxc3 | You take back and keep the threat to c7. {b5c7}
+Kd8 | The king has to guard c7 and loses the right to castle.
+O-O | You are a pawn down, but Black's king is stuck in the centre, and your rook comes to e1 next with an attack on the queen. {f1e1}

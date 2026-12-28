@@ -22,6 +22,7 @@ use crate::{
     app::App,
     board::{arrows, wash},
     look::{DARK, LIGHT, MUTED, quiet_button},
+    openings,
 };
 use camera::{Camera, middle};
 use render::{Globals, Instance, KIND_ARROW, KIND_PIECE, Scene, Target};
@@ -301,6 +302,14 @@ pub fn show(ui: &mut Ui, app: &mut App, size: f32) {
     ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, scene));
 
     label(ui, rect, &camera, yaw);
+    // The openings page writes on squares; it gets each one's place in the picture.
+    openings::page::draw_on_board(ui, app, |sq| {
+        let corner = |x: f32, z: f32| {
+            let at = camera.project(middle(sq) + vec3(x, 0.0, z));
+            rect.min + egui_vec2(at.x, at.y) * size
+        };
+        Rect::from_points(&[corner(-0.5, -0.5), corner(-0.5, 0.5), corner(0.5, -0.5), corner(0.5, 0.5)])
+    });
     let holding = view.held.is_some() || view.turning;
     if holding {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);

@@ -1,0 +1,58 @@
+# London System
+key london
+side white
+shelf white
+level Easy to remember
+about One setup against almost everything: d4, Bf4, e3, Nf3, Bd3, c3 and Nbd2. You spend your energy on plans instead of memory.
+plan Bring the dark-squared bishop out before you play e3, so it is not shut in.
+plan Put a knight on e5 and support it with your pawns and pieces.
+plan With the centre closed, aim the d3 bishop and the queen at h7.
+watch If Black plays ...c5 and ...Qb6, look after b2 straight away. Qb3 is usually the answer.
+
+## The standard setup
+about The pyramid of pawns, and where every piece goes.
+d4 | You take the centre with a pawn that the queen already protects. {c5 e5}
+d5 | Black claims an equal share.
+Bf4 | The London move: the bishop gets out before the pawns close the door. {f4c7}
+Nf6 | Black develops and watches e4.
+e3 | This supports d4 and opens a path for the other bishop. {e3d4}
+e6 | Black does the same, but the bishop on c8 is now shut in.
+Nf3 | A natural square, with an eye on e5. {f3e5}
+Bd6 | Black offers to trade your best bishop.
+Bg3 | You keep the tension. If Black takes, your h-pawn takes back and opens the h-file for your rook.
+O-O | Black gets the king safe.
+Bd3 | The bishop looks at h7, next to Black's king. {d3h7}
+c5 | Black strikes at your centre. {c5d4}
+c3 | The pyramid is complete: b2, c3, d4 and e3 all hold each other up. {c3d4}
+b6 | Black finds another diagonal for the shut-in bishop.
+Nbd2 | The last knight comes out, ready to support e4 or Ne5. {d2e4}
+Bb7 | Black's bishop joins the game.
+Ne5 | The dream square. From here the knight supports an attack on the king, often with f4 and Qf3. {e5f7 d3h7}
+
+## When Black goes after b2
+about Your bishop has left c1, so b2 is a target. This is how to defend it.
+> d4 d5 Bf4 Nf6 e3
+c5 | Black attacks d4 early. {c5d4}
+c3 | You support the centre with a pawn. {c3d4}
+Nc6 | More pressure on d4. {c6d4}
+Nd2 | You develop the knight and support e4 for later. {d2e4}
+Qb6 | The queen attacks b2, which your bishop no longer guards. {b6b2}
+Qb3 | The cleanest answer: you defend b2 and offer a queen trade that suits you. {b3b2 b3b6}
+c4 | Black gains space and pushes the queen back.
+Qc2 | The queen steps back and holds everything together. Black's centre is now fixed, so you can prepare e4. {e4}
+
+## Against a kingside fianchetto
+about Black puts the bishop on g7. Your setup stays almost the same.
+> d4
+Nf6 | Black keeps the centre pawns back for now.
+Bf4 | Same plan, same square.
+g6 | Black will put the bishop on g7.
+e3 | You support d4, which that bishop is going to look at.
+Bg7 | The bishop waits behind the knight, ready for the long diagonal to open.
+Nf3 | You develop and guard e5.
+O-O | Black castles.
+Be2 | A bishop on d3 would run into Black's g6 pawn, so e2 is calmer here.
+d6 | Black prepares ...e5. {d6e5}
+h3 | This gives your bishop a hiding place on h2, so ...Nh5 no longer wins it. {f4h2}
+Nbd7 | Black gets ready to play ...e5.
+O-O | You are fully developed and safe. From here c4 takes space on the queenside. {c2c4}
