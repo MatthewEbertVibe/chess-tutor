@@ -41,15 +41,15 @@ It also builds on Linux, with wgpu-native installed.
 
 ## How it is laid out
 
-| Folder | What it holds |
-| --- | --- |
-| `chess/` | Board, legal moves, FEN, SAN and PGN |
-| `engine/` | The UCI conversation with Stockfish, finding it and installing it |
-| `library/` | The opening book and the chess.com download |
-| `coach/` | Move grades, the prompt, and the two ways to reach Claude |
-| `app/` | State (`state.blood`, no input or output) and the pages that draw it |
-| `data/` | Openings and piece images, generated from `../data` and `../ui/pieces` by `blood run tutor.embed.main` |
-| `tools/` | That generator, and the script that uses the app on a Windows desktop in CI |
+| Folder     | What it holds                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------ |
+| `chess/`   | Board, legal moves, FEN, SAN and PGN                                                                   |
+| `engine/`  | The UCI conversation with Stockfish, finding it and installing it                                      |
+| `library/` | The opening book and the chess.com download                                                            |
+| `coach/`   | Move grades, the prompt, and the two ways to reach Claude                                              |
+| `app/`     | State (`state.blood`, no input or output) and the pages that draw it                                   |
+| `data/`    | Openings and piece images, generated from `../data` and `../ui/pieces` by `blood run tutor.embed.main` |
+| `tools/`   | That generator, and the script that uses the app on a Windows desktop in CI                            |
 
 Blood had no chess libraries, so everything in `chess/`, `engine/` and `library/` is written here. HTTPS goes through the `curl` that ships with Windows.
 
