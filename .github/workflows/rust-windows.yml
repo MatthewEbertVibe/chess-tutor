@@ -73,3 +73,7 @@ jobs:
         with:
           name: rust-screenshots
           path: shots
+
+      - name: Print the screenshots
+        run: |
+          python -c "import pathlib,base64,io; from PIL import Image; [print('SHOT',p.stem,base64.b64encode((lambda b:(Image.open(p).convert('RGB').save(b,'JPEG',quality=80),b.getvalue())[1])(io.BytesIO())).decode()) for p in sorted(pathlib.Path('../shots').glob('*.png'))]"
