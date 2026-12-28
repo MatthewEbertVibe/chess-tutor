@@ -4,8 +4,10 @@ A native desktop chess coach for Windows, written in [Blood](https://github.com/
 
 ![The app on Windows, with the Ruy Lopez open on the Openings page](../docs/images/blood-app.jpg)
 
-- **Play** Stockfish at ten levels. Each of your moves is graded, and Claude can explain your mistakes as you make them.
+- **Play** Stockfish at ten levels with a coach beside you. Every turn it says what your last move did, warns about threats with red arrows, and suggests a move with a green arrow and a reason. If you make a mistake, the game waits while you decide whether to take it back.
+- Choose how much help you get: **Show moves**, **Hints** (an idea first, then the piece, then the move) or **Off**.
 - **Openings**: search 3,865 named lines, step through them, and practise either side from memory.
+- **Fix your mistakes** after a game: the app puts you back before each one and checks the better move you find.
 - **Review** your chess.com games by username, or any game by pasting its PGN: accuracy, an evaluation graph, and a grade for every move.
 - **Ask Claude** about any position. It is given the position, the moves and Stockfish's lines, so it explains real analysis instead of guessing.
 
@@ -24,7 +26,7 @@ The app uses the first of these it finds when it starts:
 1. [Claude Code](https://claude.com/claude-code), installed and signed in. Explanations then use your Claude plan.
 2. An `ANTHROPIC_API_KEY` environment variable. This calls Claude Opus 5.6 and is billed to that key. Opus 5.6 needs an account with 30-day data retention. If a safety check declines a question, the API retries it on another Claude model.
 
-Your question, the position, the moves and the engine's lines are sent to Claude when you ask, and when you make a mistake in a game. Turn the second one off with "Claude explains my mistakes".
+Your question, the position, the moves and the engine's lines are sent to Claude when you ask, and when you make a mistake in a game. Turn the second one off with "Claude explains my mistakes" on the Setup page. The coach itself works without Claude: its words come from the rules of chess and Stockfish.
 
 ## Build it
 

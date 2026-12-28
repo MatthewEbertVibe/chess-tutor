@@ -51,6 +51,7 @@ test "a pawn reaching the last rank waits for a choice of piece" {
 
 test "the opponent answers from the book, then asks the engine" {
     let a = connected()
+    a.on(.Help(0))
     click(mut a, "e2", "e4")
     assert a.play.plies.len() == 2
     a.on(.NewGame(true))
@@ -59,6 +60,7 @@ test "the opponent answers from the book, then asks the engine" {
 
 test "a reply lands on the game it was asked for, and only once" {
     let a = connected()
+    a.on(.Help(0))
     a.load_pgn("1. e4 *")
     a.on(.Tab(0))
     a.play = tutor.chess.Game { start: tutor.chess.Position.from_fen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")? }
@@ -119,7 +121,7 @@ test "a blunder is explained once, with its position" {
     let asked: u64 = 0
     for _ in 0..2 {
         // Any fresh analysis of the position on the board brings the grades up to date.
-        a.on_engine(.Live { seq: a.live_seq, found: one_line(0, "f1g2") })
+        a.on_engine(.Live { seq: a.live_seq, found: one_line(900, "d7d5") })
         a.on_coach(.Answer { seq: a.coach_seq, text: "Because." })
     }
     for o in a.orders { if o is .Coach(_) { asked += 1 } }
@@ -166,4 +168,88 @@ test "days are written as dates" {
     assert day(0) == "1970-01-01"
     assert day(951782400) == "2000-02-29"
     assert day(1798416000) == "2026-12-28"
+}
+
+/// 1. e4 d6 with the student, White, to move, and both sides' analyses at hand.
+priv fn pirc() -> App {
+    let a = connected()
+    a.play = tutor.chess.Game.new()
+    for u in ["e2e4", "d7d6"] { if a.play.current().from_uci(u) is .Some(m) { a.play.push(m) } }
+    a.seen.insert(a.play.current().fen(), one_line(40, "g1f3"))
+    a.refresh()
+    a
+}
+
+test "the coach suggests a move and says what it is for" {
+    let a = pirc()
+    assert a.tip.good.len() == 1 && a.tip.good[0].uci() == "g1f3"
+    assert a.tip.plan == "Try Nf3: it brings your knight into the game."
+}
+
+test "hints give away a little at a time" {
+    let a = pirc()
+    a.on(.Help(1))
+    assert a.tip.good.is_empty() && !a.tip.plan.contains("Nf3")
+    a.on(.MoreHint)
+    assert a.tip.plan.contains("knight on g1") && a.tip.good.is_empty()
+    a.on(.MoreHint)
+    assert a.tip.plan.contains("Nf3") && a.tip.good.len() == 1
+}
+
+test "the opponent waits while the coach questions a blunder, and it can be taken back or kept" {
+    let a = pirc()
+    click(mut a, "d1", "g4")
+    assert a.held && a.play.plies.len() == 3
+    a.on_engine(.Live { seq: a.live_seq, found: one_line(800, "c8g4") })
+    assert a.paused && !a.thinking && a.play.plies.len() == 3
+    assert a.tip.plan == "Black can play Bxg4 and win your queen on g4."
+    assert a.tip.bad.len() == 1
+    let kept = a.clone()
+    a.on(.TakeBack)
+    assert !a.paused && a.play.plies.len() == 2 && a.may_move()
+    kept.on(.PlayOn)
+    assert kept.thinking || kept.play.plies.len() == 4
+}
+
+test "a good move goes straight to the opponent" {
+    let a = pirc()
+    click(mut a, "g1", "f3")
+    a.on_engine(.Live { seq: a.live_seq, found: one_line(-40, "g8f6") })
+    assert !a.paused && !a.held
+    assert a.thinking || a.play.plies.len() == 4
+}
+
+test "a losing engine lets go of a move being checked" {
+    let a = pirc()
+    click(mut a, "d1", "g4")
+    a.on_engine(.Failed { why: "gone" })
+    assert !a.held && a.may_move()
+}
+
+test "a mistake in a reviewed game can be tried again" {
+    let a = connected()
+    a.load_pgn("1. e4 d6 2. Qg4 Bxg4 *")
+    let g = a.review.clone()
+    a.seen.insert(g.position_at(0).fen(), one_line(30, "e2e4"))
+    a.seen.insert(g.position_at(1).fen(), one_line(-30, "d7d6"))
+    a.seen.insert(g.position_at(2).fen(), one_line(40, "g1f3"))
+    a.seen.insert(g.position_at(3).fen(), one_line(800, "c8g4"))
+    a.seen.insert(g.position_at(4).fen(), one_line(-800, "g1f3"))
+    a.refresh()
+    a.on(.Retry)
+    assert a.review.at == 2 && a.retry.is_some() && !a.shows_lines()
+    click(mut a, "d1", "g4")
+    assert match a.retry { .Some(r) => !r.done && r.note.contains("was played"), .None => false }
+    click(mut a, "d1", "h5")
+    a.on_engine(.Live { seq: a.live_seq, found: one_line(150, "g8f6") })
+    assert match a.retry { .Some(r) => !r.done && r.note.starts_with("Qh5 is not it"), .None => false }
+    click(mut a, "d2", "d4")
+    a.on_engine(.Live { seq: a.live_seq, found: one_line(-38, "g8f6") })
+    assert match a.retry { .Some(r) => r.done && r.note.starts_with("Yes, d4!"), .None => false }
+    assert a.review.plies.len() == 4
+}
+
+test "settings saved before the coach existed still load" {
+    let s = std.json.decode<Settings>("{\"engine\":\"x\",\"user\":\"ann\",\"level\":4,\"explain_mistakes\":true}")?
+    assert s.level == 4 && s.help == 2
 }

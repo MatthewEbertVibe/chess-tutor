@@ -88,7 +88,7 @@ priv fn App.draw_square(
     for m in targets { if m.to == sq { target = true } }
     let bg = if sq == checked {
         base.mix_srgb(hex(0xD9483B), 0.65)
-    } else if sq == a.picked {
+    } else if sq == a.picked || sq == a.tip.look {
         base.mix_srgb(c.accent, 0.6)
     } else if moved {
         base.mix_srgb(c.glow, 0.45)
@@ -148,6 +148,12 @@ priv fn App.arrows(a: App) -> Vec<Arrow> {
         if a.drill_hint() is .Some(m) { return [Arrow { move_: m, color: palette().glow }] }
         return []
     }
+    if a.mode == .Play && a.settings.help > 0 {
+        let out = [Arrow { move_: m, color: hex(0xD9483B) } for m in a.tip.bad]
+        for i in 0..a.tip.good.len() { out.push(Arrow { move_: a.tip.good[i], color: if i == 0 { hex(0x2F8F63) } else { hex(0x7FB59A) } }) }
+        return out
+    }
+    if a.retry is .Some(r) { if !r.done { return [] } }
     if !a.shows_lines() { return [] }
     let .Some(now) = a.now() else { return [] }
     if now.lines.is_empty() || now.lines[0].moves.is_empty() { return [] }
@@ -156,7 +162,11 @@ priv fn App.arrows(a: App) -> Vec<Arrow> {
 }
 
 /// Whether engine lines are on show: always in a review, and in play only when asked for.
-pub fn App.shows_lines(a: App) -> bool { a.mode == .Review || (a.mode == .Play && a.hints) }
+pub fn App.shows_lines(a: App) -> bool {
+    // A mistake being tried again keeps its answer hidden until it is found.
+    let hidden = if a.retry is .Some(r) { !r.done } else { false }
+    !hidden && (a.mode == .Review || (a.mode == .Play && a.hints))
+}
 
 /// White's winning chances in a position, from 0 to 1, once it has been analysed.
 pub fn App.share_at(a: App, p: tutor.chess.Position) -> Option<f32> {

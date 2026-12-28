@@ -168,8 +168,7 @@ priv fn App.draw_play(a: App, mut v: ui.View<Msg>) {
         v.space()
         button(mut v, "undo", "Take back", .Quiet, 0.0, .TakeBack)
     }
-    toggle(mut v, "hints", "Show engine lines and best move", a.hints, .ToggleHints)
-    toggle(mut v, "auto", "Claude explains my mistakes", a.settings.explain_mistakes, .ToggleAuto)
+    a.draw_help(mut v)
     a.draw_engine_note(mut v, "Connect Stockfish to play against it and have your moves graded. Until then you can move both sides.")
     let over = ending(a.play)
     if !over.is_empty() {
@@ -182,6 +181,44 @@ priv fn App.draw_play(a: App, mut v: ui.View<Msg>) {
     }
     a.draw_lines(mut v)
     a.draw_moves(mut v)
+}
+
+priv const HELP: [str; 3] = ["Off", "Hints", "Show moves"]
+
+/// How much the coach gives away.
+priv fn App.draw_help(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    v.row("help", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        let st = ink(mut v, 13.5, .Medium, c.text)
+        v.text("t", "Coach", st)
+        let bar = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(3.0) })
+        v.row("pick", ui.Box { w: .Hug, gap: 3.0, style: bar }) { mut v =>
+            for i in 0..3u64 { button(mut v, HELP[i], HELP[i], if i == a.settings.help { .Main } else { .Quiet }, 0.0, .Help(i)) }
+        }
+    }
+}
+
+/// What the coach has to say about the position, with what the student can do about it.
+priv fn App.draw_tip(a: App, mut v: ui.View<Msg>) {
+    let c = palette()
+    let t = a.tip
+    if a.held { body(mut v, "held", "Looking at your move...", c.muted); return }
+    if !t.said.is_empty() { body(mut v, "said", t.said, if t.grade is .Some(g) { grade_color(g) } else { c.text }) }
+    if !t.warning.is_empty() { body(mut v, "warning", t.warning, grade_color(.Blunder)) }
+    if a.paused {
+        if !t.plan.is_empty() { body(mut v, "cost", t.plan, c.text) }
+        v.row("again", ui.Box { gap: 8.0 }) { mut v =>
+            button(mut v, "back", "Take it back", .Main, 0.0, .TakeBack)
+            button(mut v, "on", "Keep it", .Plain, 0.0, .PlayOn)
+        }
+        return
+    }
+    if !t.plan.is_empty() {
+        body(mut v, "plan", t.plan, c.text)
+        if a.settings.help == 1 && a.hint < 2 { button(mut v, "more", if a.hint == 0 { "Which piece?" } else { "Show me the move" }, .Plain, 0.0, .MoreHint) }
+    } else if a.play.outcome() is .Playing && a.engine_ready() && a.play.at == a.play.plies.len() {
+        body(mut v, "wait", if a.thinking { "Your opponent is thinking..." } else { "Looking at the position..." }, c.muted)
+    }
 }
 
 /// The engine's best lines for the position on the board.
@@ -381,13 +418,24 @@ priv fn App.draw_report(a: App, mut v: ui.View<Msg>) {
         button(mut v, "close", "All games", .Plain, 0.0, .CloseReview)
         v.space()
         if a.next_error().is_some() {
-            button(mut v, "next", "Next mistake", .Main, 0.0, .NextError)
+            button(mut v, "next", "Next mistake", .Plain, 0.0, .NextError)
+            if a.retry.is_none() { button(mut v, "retry", "Fix my mistakes", .Main, 0.0, .Retry) }
         } else if a.progress() >= 1.0 {
             let st = ink(mut v, 13.0, .Plain, c.muted)
             v.text("clean", "No mistakes or blunders", st)
         }
     }
     a.draw_engine_note(mut v, "Connect Stockfish to grade this game.")
+    if a.retry is .Some(r) {
+        let st = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(12.0) })
+        v.col("retry", ui.Box { gap: 10.0, style: st }) { mut v =>
+            body(mut v, "note", r.note, if r.done { grade_color(.Best) } else { c.text })
+            v.row("do", ui.Box { gap: 8.0 }) { mut v =>
+                if r.done { button(mut v, "next", "Next one", .Main, 0.0, .RetryNext) } else { button(mut v, "show", "Show me", .Plain, 0.0, .RetryShow); button(mut v, "skip", "Skip", .Plain, 0.0, .RetryNext) }
+                button(mut v, "stop", "Done", .Quiet, 0.0, .RetryStop)
+            }
+        }
+    }
     if a.progress() < 1.0 && a.engine_ready() {
         v.row("progress", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             let st = ink(mut v, 12.5, .Plain, c.muted)
@@ -491,6 +539,10 @@ priv fn App.draw_setup(a: App, mut v: ui.View<Msg>) {
         if a.can_install { button(mut v, "install", if a.installing { "Downloading..." } else { "Download Stockfish 19 (78 MB)" }, .Plain, 0.0, .Install) }
     }
     v.spacer("gap", .Fill, .Fixed(10.0))
+    heading(mut v, "co", "While you play")
+    toggle(mut v, "hints", "Show Stockfish's lines", a.hints, .ToggleHints)
+    toggle(mut v, "auto", "Claude explains my mistakes", a.settings.explain_mistakes, .ToggleAuto)
+    v.spacer("gap2", .Fill, .Fixed(10.0))
     heading(mut v, "cl", "Claude")
     if a.coach_route == "not connected" {
         body(mut v, "route", "Not connected. Install Claude Code from claude.com/claude-code and sign in, or set ANTHROPIC_API_KEY, then restart this app.", c.muted)
@@ -505,14 +557,18 @@ priv fn App.draw_coach(a: App, mut v: ui.View<Msg>) {
     let c = palette()
     let st = v.style(ui.Style { bg: .Some(c.panel), radius: 9.0, pad: ui.Insets.all(12.0) })
     v.col("coach", ui.Box { gap: 10.0, style: st }) { mut v =>
+        let coaching = a.mode == .Play && a.settings.help > 0 && a.engine_ready()
+        if coaching && a.play.outcome() is .Playing && a.play.at == a.play.plies.len() {
+            v.col("tip", ui.Box { gap: 6.0 }) { mut v => a.draw_tip(mut v) }
+        }
         v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             let name = ink(mut v, 14.0, .Strong, c.text)
-            v.text("name", "Claude", name)
+            v.text("name", "Ask Claude", name)
             v.space()
-            button(mut v, "explain", if a.mode == .Play { "Give me a hint" } else if a.game().at == 0 { "Explain this position" } else { "Explain this move" }, .Main, 0.0, .Explain)
+            button(mut v, "explain", if a.mode == .Play { if a.settings.help == 2 { "Explain more" } else { "Give me a hint" } } else if a.retry.is_some() { if a.shows_lines() { "Explain this position" } else { "Give me a hint" } } else if a.game().at == 0 { "Explain this position" } else { "Explain this move" }, .Main, 0.0, .Explain)
         }
         if a.asking || !a.coach_text.is_empty() {
-            v.scroll("said", ui.Box { h: .Fixed(150.0), gap: 6.0 }) { mut v =>
+            v.scroll("said", ui.Box { h: .Fixed(if a.mode == .Play { 104.0 } else { 150.0 }), gap: 6.0 }) { mut v =>
                 let title = ink(mut v, 13.0, .Strong, c.glow)
                 v.text("title", a.coach_title, title)
                 if a.asking { body(mut v, "wait", "Thinking...", c.muted) } else {

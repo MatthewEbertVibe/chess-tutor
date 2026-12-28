@@ -1,0 +1,42 @@
+namespace tutor.coach
+
+priv fn at(fen: str) -> tutor.chess.Position fails { tutor.chess.BadFen } { tutor.chess.Position.from_fen(fen)? }
+
+priv fn why(fen: str, uci: str) -> str fails { tutor.chess.BadFen } {
+    let p = at(fen)?
+    let m = p.from_uci(uci) ?? tutor.chess.Move { from: 0, to: 0 }
+    idea(p, m, tutor.engine.Line { score: .Cp(20), moves: [uci.clone()] }, .None).why
+}
+
+test "a defended piece is safe from a dearer attacker, and an undefended one is not" {
+    // The queen attacks a pawn that a pawn defends.
+    assert win_on(at("4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1")?, 35) == 0
+    assert win_on(at("4k3/8/8/3p4/8/8/8/3QK3 w - - 0 1")?, 35) == 1
+}
+
+test "warnings name the piece in danger and the move that takes it" {
+    let p = at("4k3/8/8/6b1/8/4N3/4K3/8 w - - 0 1")?
+    assert warning(p) == ""
+    let q = at("4k3/8/8/6b1/8/4N3/8/6K1 w - - 0 1")?
+    assert warning(q) == "Black threatens to win your knight on e3 with Bxe3+."
+    let mate = at("rnbqkbnr/pppp1ppp/8/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3")?
+    assert warning(mate) == "Careful: White threatens checkmate with Qxf7#."
+    assert warning(tutor.chess.Position.start()) == ""
+}
+
+test "moves are explained by what they do" {
+    assert why("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", "f1c4")? == "brings your bishop into the game"
+    assert why("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "e2e4")? == "takes space in the centre"
+    assert why("rnbqk2r/pppp1ppp/5n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "e1g1")? == "castles: your king gets safe and a rook joins the game"
+    assert why("4k3/8/8/3q4/8/4N3/8/4K3 w - - 0 1", "e3d5")? == "wins the queen on d5"
+    assert why("r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", "b5c7")? == "gives check and attacks the rook on a8"
+    assert why("4k3/8/8/6b1/8/4N3/8/6K1 w - - 0 1", "g1f2")? == "protects your knight on e3"
+    assert why("4k3/8/8/6b1/8/4N3/8/6K1 w - - 0 1", "e3c4")? == "moves your knight out of danger"
+}
+
+test "a blunder is explained by the reply that punishes it" {
+    let p = at("rnbqkbnr/ppp1pppp/3p4/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2")?
+    let m = p.from_uci("d1g4") ?? tutor.chess.Move { from: 0, to: 0 }
+    let after = tutor.engine.Analysis { depth: 14, lines: [tutor.engine.Line { score: .Cp(800), moves: ["c8g4"] }] }
+    assert cost(p, m, Verdict { grade: .Blunder, loss: 45.0, best: .None }, after) == "Black can play Bxg4 and win your queen on g4."
+}
