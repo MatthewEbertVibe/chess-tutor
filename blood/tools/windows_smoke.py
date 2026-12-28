@@ -156,6 +156,9 @@ if "rust" in folder:
     click(765, 86, 1)
     click(1128, 142, 1.5)
     shot("5-map")
+    click(570, 760, 1.5)
+    shot("5-map-3d")
+    click(570, 760)
 else:
     click(900, 190, 1.5)
     shot("5-opening")
@@ -172,6 +175,10 @@ shot("7-review")
 click(920, 89)
 click(1000, 200, 4)
 shot("7-review-moves")
+if "rust" in folder:
+    click(570, 760, 1.5)
+    shot("7-review-3d")
+    click(570, 760)
 click(1122, 710, 25)
 shot("8-claude")
 
