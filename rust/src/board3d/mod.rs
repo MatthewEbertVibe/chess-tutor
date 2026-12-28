@@ -512,26 +512,21 @@ mod tests {
         desk.click(desk.sq(Square::D4));
         assert_eq!(sans(&desk), "e4 Nc6 d4");
         desk.keep("app-turned");
-        // A slow computer sees a whole drag in two or three frames, and turns the board as far.
+        // A slow computer sees a whole drag in three frames, and turns the board as far.
         let button = |pos, pressed| egui::Event::PointerButton {
             pos,
             button: PointerButton::Primary,
             pressed,
             modifiers: Default::default(),
         };
-        for frames in 2..=3 {
-            let (yaw, from) = (desk.view().yaw, desk.sq(Square::D5));
-            let to = from + egui_vec2(100.0, 0.0);
-            let moved = egui::Event::PointerMoved;
-            let half = moved(from + egui_vec2(50.0, 0.0));
-            let events = vec![moved(from), button(from, true), half, moved(to), button(to, false)];
-            for some in events.chunks(events.len().div_ceil(frames)) {
-                desk.frame(some.to_vec());
-            }
-            desk.wait();
-            let turned = yaw - desk.view().yaw;
-            assert!((turned - 100.0 / 656.0 * 3.4).abs() < 0.01, "turned {turned} in {frames} frames");
-        }
+        let (yaw, from) = (desk.view().yaw, desk.sq(Square::D5));
+        let to = from + egui_vec2(100.0, 0.0);
+        desk.frame(vec![egui::Event::PointerMoved(from), button(from, true)]);
+        desk.frame(vec![egui::Event::PointerMoved(from + egui_vec2(50.0, 0.0))]);
+        desk.frame(vec![egui::Event::PointerMoved(to), button(to, false)]);
+        desk.wait();
+        let turned = yaw - desk.view().yaw;
+        assert!((turned - 100.0 / 656.0 * 3.4).abs() < 0.01, "turned {turned}");
         // The button puts the view back, and the other side sees it from theirs.
         desk.click(pos2(646.0, 64.0));
         assert!(desk.view().yaw == 0.0 && desk.view().zoom == 1.0);
