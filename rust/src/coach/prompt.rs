@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use cozy_chess::{Board, Color};
 
-use super::review::{Grade, Verdict, hanging, line_text, side_name};
+use super::review::{Verdict, hanging, line_text, side_name};
 use crate::{
     chess::{self, Game, Outcome, san},
     engine::uci::Analysis,
@@ -56,7 +56,7 @@ impl Facts<'_> {
                 if verdict.loss >= 1.0 {
                     let _ = write!(line, ", giving away {:.0} percentage points of winning chances", verdict.loss);
                 }
-                if let Some(best) = verdict.best.filter(|_| verdict.grade != Grade::Best) {
+                if let Some(best) = verdict.best.filter(|&b| b != game.plies[last].mv) {
                     let _ = write!(line, ". The engine preferred {}", san(was, best));
                 }
             }

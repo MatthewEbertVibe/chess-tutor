@@ -137,6 +137,10 @@ click(1151, 87, 20)
 shot("6-chess-com")
 click(900, 230, 25)
 shot("7-review")
+# Only the Rust app has a page of moves; its graph opens the move that is clicked.
+click(920, 89)
+click(1000, 200, 4)
+shot("7-review-moves")
 click(1122, 710, 25)
 shot("8-claude")
 

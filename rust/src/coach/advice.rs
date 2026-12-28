@@ -45,6 +45,23 @@ fn wins(board: &Board) -> Vec<Move> {
     out.into_iter().map(|(_, m)| m).collect()
 }
 
+/// Whether a move is a capture that simply wins something.
+pub fn wins_material(board: &Board, mv: Move) -> bool {
+    board.color_on(mv.to) == Some(!board.side_to_move()) && capture_gain(board, mv) > 0
+}
+
+/// The material a move offers and could not win straight back, in pawns.
+pub fn sacrifice(board: &Board, mv: Move) -> u32 {
+    let taken = if landing(board, mv) == mv.to { board.piece_on(mv.to).map_or(0, value) } else { 0 };
+    let after = chess::after(board, mv);
+    let lost = |reply: Move| {
+        let next = chess::after(&after, reply);
+        let regained = wins(&next).first().map_or(0, |&m| capture_gain(&next, m));
+        after.piece_on(reply.to).map_or(0, value).saturating_sub(regained + taken)
+    };
+    wins(&after).into_iter().map(lost).max().unwrap_or(0)
+}
+
 /// What the side not to move is threatening to take.
 pub fn threats(board: &Board) -> Vec<Move> {
     board.null_move().map_or_else(Vec::new, |passed| wins(&passed))
@@ -122,7 +139,10 @@ pub fn idea(board: &Board, mv: Move, score: Score, last: Option<Move>) -> Idea {
     if board.color_on(mv.to) == Some(!me) {
         let gain = capture_gain(board, mv);
         if gain == 0 {
-            let why = format!("trades your {name} for the {}", piece_on(board, to));
+            // A pawn is not a fair price for a knight.
+            let uneven = value(piece) > board.piece_on(to).map_or(0, value) + 1;
+            let verb = if uneven { "gives up" } else { "trades" };
+            let why = format!("{verb} your {name} for the {}", piece_on(board, to));
             return say(why, "Look at the captures: a fair trade helps you here.");
         }
         if last.is_some_and(|l| l.to == to) {
@@ -257,6 +277,11 @@ mod tests {
                 "castles: your king gets safe and a rook joins the game",
             ),
             ("4k3/8/8/3q4/8/4N3/8/4K3 w - - 0 1", "e3d5", "wins the queen on d5"),
+            (
+                "rn2kb1r/p3qppp/2p2n2/1p2p1B1/2B1P3/1QN5/PPP2PPP/R3K2R w KQkq - 0 10",
+                "c3b5",
+                "gives up your knight for the pawn on b5",
+            ),
             ("r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", "b5c7", "gives check and attacks the rook on a8"),
             ("4k3/8/8/6b1/8/4N3/8/6K1 w - - 0 1", "g1f2", "protects your knight on e3"),
             ("4k3/8/8/6b1/8/4N3/8/6K1 w - - 0 1", "e3c4", "moves your knight out of danger"),

@@ -102,7 +102,7 @@ impl Queue {
             Urgency::Live => self.live.take()?,
             Urgency::Review => {
                 let fen = self.review[self.review_at].clone();
-                Search { seq: self.review_seq, fen, depth: self.review_depth, lines: 1 }
+                Search { seq: self.review_seq, fen, depth: self.review_depth, lines: 2 }
             }
         };
         Some((urgency, search))

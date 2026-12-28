@@ -8,8 +8,9 @@ use eframe::egui::{
 
 use crate::{
     app::{App, Mode},
+    badge,
     chess::landing,
-    look::{ACCENT, DARK, GLOW, IVORY, LIGHT},
+    look::{ACCENT, DARK, GLOW, IVORY, LIGHT, grade_color},
 };
 
 const GOOD: Color32 = Color32::from_rgb(0x2F, 0x8F, 0x63);
@@ -103,6 +104,12 @@ pub fn show(ui: &mut Ui, app: &mut App, size: f32) {
     for (from, to, color) in arrows(app) {
         draw_arrow(ui.painter(), grid.cell(from).center(), grid.cell(to).center(), grid.side(), color);
     }
+    if let Some((sq, grade)) = app.board_grade() {
+        // On the corner of the square, and inside the board.
+        let radius = grid.side() * 0.2;
+        let corner = grid.cell(sq).right_top() + vec2(-radius * 0.4, radius * 0.4);
+        badge::paint(ui.painter(), rect.shrink(radius).clamp(corner), radius, grade);
+    }
     if let (Some(from), Some(at)) = (lifted, response.interact_pointer_pos()) {
         let side = grid.side();
         let inside = rect.shrink(side / 2.0).clamp(at);
@@ -118,6 +125,7 @@ fn draw_squares(ui: &Ui, app: &App, grid: Grid, lifted: Option<Square>) {
     let last = game.at.checked_sub(1).map(|i| (game.plies[i].mv.from, landing(game.position_at(i), game.plies[i].mv)));
     let checked = (!board.checkers().is_empty()).then(|| board.king(board.side_to_move()));
     let targets = app.targets();
+    let glow = app.board_grade().map_or(GLOW, |(_, grade)| grade_color(grade));
     for i in 0..64 {
         let (col, row) = (i % 8, i / 8);
         let sq = grid.square(col, row);
@@ -128,7 +136,7 @@ fn draw_squares(ui: &Ui, app: &App, grid: Grid, lifted: Option<Square>) {
         } else if app.picked == Some(sq) || app.tip.look == Some(sq) {
             base.lerp_to_gamma(ACCENT, 0.6)
         } else if last.is_some_and(|(from, to)| from == sq || to == sq) {
-            base.lerp_to_gamma(GLOW, 0.45)
+            base.lerp_to_gamma(glow, 0.5)
         } else {
             base
         };
