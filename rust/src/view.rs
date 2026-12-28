@@ -8,7 +8,7 @@ use eframe::egui::{
 
 use crate::{
     app::{App, Drill, Engine, Mode, Tab},
-    board,
+    board, board3d,
     chess::{self, Game, Outcome},
     chesscom::{day, month_name},
     coach::review::{Grade, line_text, side_name},
@@ -38,7 +38,11 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         player(ui, app, far);
         ui.horizontal(|ui| {
             board::eval_bar(ui, app, size);
-            board::show(ui, app, size);
+            if app.settings.board_3d {
+                board3d::show(ui, app, size);
+            } else {
+                board::show(ui, app, size);
+            }
         });
         player(ui, app, !far);
         steps(ui, app);
@@ -142,6 +146,9 @@ fn steps(ui: &mut Ui, app: &mut App) {
         at_right(ui, |ui| {
             if quiet_button(ui, "Flip board") {
                 app.flipped = !app.flipped;
+            }
+            if quiet_button(ui, if app.settings.board_3d { "2D board" } else { "3D board" }) {
+                app.toggle_3d();
             }
         });
     });

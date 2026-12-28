@@ -23,11 +23,12 @@ pub struct Settings {
     pub level: usize,
     pub explain_mistakes: bool,
     pub help: usize,
+    pub board_3d: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { engine: String::new(), user: String::new(), level: 3, explain_mistakes: true, help: 2 }
+        Self { engine: String::new(), user: String::new(), level: 3, explain_mistakes: true, help: 2, board_3d: false }
     }
 }
 

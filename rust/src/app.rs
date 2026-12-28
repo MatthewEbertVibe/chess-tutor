@@ -947,6 +947,11 @@ impl App {
         self.refresh();
     }
 
+    pub fn toggle_3d(&mut self) {
+        self.settings.board_3d = !self.settings.board_3d;
+        self.orders.push(Order::Save);
+    }
+
     pub fn toggle_explain(&mut self) {
         self.settings.explain_mistakes = !self.settings.explain_mistakes;
         self.orders.push(Order::Save);

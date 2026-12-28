@@ -110,28 +110,38 @@ pub fn show(ui: &mut Ui, app: &mut App, size: f32) {
     }
 }
 
-fn draw_squares(ui: &Ui, app: &App, grid: Grid, lifted: Option<Square>) {
+/// The colour over each square, and how strongly: a check, the piece in hand, the latest move.
+pub fn wash(app: &App) -> impl Fn(Square) -> Option<(Color32, f32)> + use<> {
     let game = app.game();
     let board = game.current();
-    let painter = ui.painter();
-    let side = grid.side();
     let last = game.at.checked_sub(1).map(|i| (game.plies[i].mv.from, landing(game.position_at(i), game.plies[i].mv)));
     let checked = (!board.checkers().is_empty()).then(|| board.king(board.side_to_move()));
+    let (picked, look) = (app.picked, app.tip.look);
+    move |sq| {
+        if checked == Some(sq) {
+            Some((DANGER, 0.65))
+        } else if picked == Some(sq) || look == Some(sq) {
+            Some((ACCENT, 0.6))
+        } else if last.is_some_and(|(from, to)| from == sq || to == sq) {
+            Some((GLOW, 0.45))
+        } else {
+            None
+        }
+    }
+}
+
+fn draw_squares(ui: &Ui, app: &App, grid: Grid, lifted: Option<Square>) {
+    let board = app.board();
+    let painter = ui.painter();
+    let side = grid.side();
+    let washed = wash(app);
     let targets = app.targets();
     for i in 0..64 {
         let (col, row) = (i % 8, i / 8);
         let sq = grid.square(col, row);
         let cell = grid.cell(sq);
         let (base, ink) = if (col + row) % 2 == 0 { (LIGHT, DARK) } else { (DARK, LIGHT) };
-        let fill = if checked == Some(sq) {
-            base.lerp_to_gamma(DANGER, 0.65)
-        } else if app.picked == Some(sq) || app.tip.look == Some(sq) {
-            base.lerp_to_gamma(ACCENT, 0.6)
-        } else if last.is_some_and(|(from, to)| from == sq || to == sq) {
-            base.lerp_to_gamma(GLOW, 0.45)
-        } else {
-            base
-        };
+        let fill = washed(sq).map_or(base, |(color, share)| base.lerp_to_gamma(color, share));
         painter.rect_filled(cell, 0.0, fill);
         let mark = |at: Pos2, align, text: String| painter.text(at, align, text, FontId::proportional(10.5), ink);
         if col == 0 {
@@ -173,7 +183,7 @@ fn draw_arrow(painter: &Painter, from: Pos2, to: Pos2, side: f32, color: Color32
 
 /// The arrows the student may see: the coach's, the engine's best move, or the line's move after two
 /// misses.
-fn arrows(app: &App) -> Vec<(Square, Square, Color32)> {
+pub fn arrows(app: &App) -> Vec<(Square, Square, Color32)> {
     let coached = app.mode == Mode::Play && app.settings.help > 0;
     let moves: Vec<(Move, Color32)> = if app.mode == Mode::Study {
         app.drill_hint().map(|m| (m, GLOW)).into_iter().collect()

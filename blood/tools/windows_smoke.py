@@ -74,6 +74,18 @@ def click(x, y, wait=0.6):
     time.sleep(wait)
 
 
+def drag(x, y, to_x, to_y):
+    ox, oy = origin()
+    user32.SetCursorPos(ox + x, oy + y)
+    time.sleep(0.1)
+    user32.mouse_event(2, 0, 0, 0, 0)
+    for i in range(1, 11):
+        time.sleep(0.03)
+        user32.SetCursorPos(ox + x + (to_x - x) * i // 10, oy + y + (to_y - y) * i // 10)
+    user32.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(0.6)
+
+
 def type_text(text):
     for ch in text:
         user32.keybd_event(user32.VkKeyScanW(ord(ch)) & 0xFF, 0, 0, 0)
@@ -101,6 +113,13 @@ user32.SetWindowPos(hwnd, 0, 40, 40, 0, 0, 1)
 user32.SetForegroundWindow(hwnd)
 time.sleep(3)
 shot("1-start")
+
+# Only the Rust app has a 3D board: turn it, then go back to the flat one.
+if folder == "chess-tutor-rust":
+    click(570, 760, 2)
+    drag(370, 400, 470, 380)
+    shot("1b-3d-board")
+    click(570, 760)
 
 # Fetch Stockfish through the app itself. The button moves down when there is a note above it.
 tab(3)

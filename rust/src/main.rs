@@ -6,6 +6,7 @@
 
 mod app;
 mod board;
+mod board3d;
 mod book;
 mod chess;
 mod chesscom;
@@ -134,5 +135,12 @@ fn main() -> eframe::Result {
         .with_min_inner_size(vec2(960.0, 640.0))
         .with_icon(icon);
     let options = eframe::NativeOptions { viewport, ..Default::default() };
-    eframe::run_native("Chess Tutor", options, Box::new(|cc| Ok(Box::new(Window::new(&cc.egui_ctx)))))
+    eframe::run_native(
+        "Chess Tutor",
+        options,
+        Box::new(|cc| {
+            board3d::install(cc);
+            Ok(Box::new(Window::new(&cc.egui_ctx)))
+        }),
+    )
 }
