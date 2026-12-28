@@ -13,12 +13,13 @@ use crate::{
         advice::{self, cost, idea, piece_on},
         claude,
         prompt::Facts,
-        review::{self, Grade, Verdict, judge, piece_name},
+        review::{self, Grade, Verdict, judge},
     },
     engine::{
         host::{Job, News, Search},
         uci::{self, Analysis, Score},
     },
+    openings::Openings,
     system::Settings,
 };
 
@@ -30,7 +31,6 @@ const GRADE_DEPTH: u32 = 14;
 const TIP_DEPTH: u32 = 10;
 /// The opponent plays from the opening book this many plies in.
 const BOOK_PLIES: usize = 16;
-const DRILL_PLIES: usize = 14;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -78,17 +78,6 @@ pub enum Engine {
     Starting,
     Ready(String),
     Failed(String),
-}
-
-/// Practising an opening line from memory.
-#[derive(Clone)]
-pub struct Drill {
-    pub line: Game,
-    pub side: Color,
-    pub slips: u32,
-    /// Wrong tries at the move now due.
-    pub tries: u32,
-    pub note: String,
 }
 
 /// What the coach says about the position on the board, and the arrows that go with it.
@@ -170,10 +159,9 @@ pub struct App {
     grade_seq: u64,
     grading: Vec<String>,
 
-    pub search: String,
-    pub found: Vec<usize>,
-    pub opening: Option<usize>,
-    pub drill: Option<Drill>,
+    pub openings: Openings,
+    /// Days since 1970, kept up to date by the window.
+    pub today: u64,
 
     pub user: String,
     pub months: Vec<String>,
@@ -198,7 +186,6 @@ impl App {
         settings.level = settings.level.clamp(1, uci::LEVELS);
         settings.help = settings.help.min(2);
         let mut app = Self {
-            found: book.starters(),
             engine_path: settings.engine.clone(),
             user: settings.user.clone(),
             book,
@@ -231,9 +218,8 @@ impl App {
             reply_seq: 0,
             grade_seq: 0,
             grading: Vec::new(),
-            search: String::new(),
-            opening: None,
-            drill: None,
+            openings: Openings::new(),
+            today: 0,
             months: Vec::new(),
             month: 0,
             entries: Vec::new(),
@@ -317,7 +303,7 @@ impl App {
     }
 
     /// A number from 0 to 1, by xorshift.
-    fn roll(&mut self) -> f64 {
+    pub fn roll(&mut self) -> f64 {
         self.dice ^= self.dice << 13;
         self.dice ^= self.dice >> 7;
         self.dice ^= self.dice << 17;
@@ -421,6 +407,8 @@ impl App {
             self.picked = if self.picked == Some(sq) { None } else { Some(sq) };
         } else if let Some(from) = self.picked.take() {
             self.try_move(from, sq);
+        } else if let Some(road) = self.road_to(sq) {
+            self.make(road);
         }
     }
 
@@ -459,8 +447,7 @@ impl App {
 
     /// Plays the student's move.
     pub fn make(&mut self, mv: Move) {
-        if self.drill.is_some() {
-            self.drill_move(mv);
+        if self.study_move(mv) {
             return;
         }
         if self.retry.is_some() {
@@ -704,87 +691,6 @@ impl App {
         self.retry = Some(Retry { ply, tried: None, note, done: true });
     }
 
-    // Openings
-
-    pub fn search_changed(&mut self) {
-        self.found =
-            if self.search.trim().is_empty() { self.book.starters() } else { self.book.search(&self.search, 60) };
-    }
-
-    pub fn open(&mut self, id: usize) {
-        self.opening = Some(id);
-        self.drill = None;
-        self.study = self.book.line(id);
-        self.refresh();
-    }
-
-    pub fn close_opening(&mut self) {
-        self.opening = None;
-        self.stop_drill();
-    }
-
-    pub fn start_drill(&mut self, side: Color) {
-        let Some(id) = self.opening else { return };
-        let line = self.book.study_line(id, DRILL_PLIES);
-        self.drill = Some(Drill { line, side, slips: 0, tries: 0, note: String::new() });
-        self.study = Game::default();
-        self.flipped = side == Color::Black;
-        self.drill_reply();
-        self.refresh();
-    }
-
-    pub fn stop_drill(&mut self) {
-        self.drill = None;
-        self.refresh();
-    }
-
-    /// The move the line has next, or `None` at its end.
-    pub fn drill_due(&self) -> Option<Move> {
-        self.drill.as_ref()?.line.plies.get(self.study.at).map(|p| p.mv)
-    }
-
-    /// Plays the other side's move of the line, if it is their turn.
-    fn drill_reply(&mut self) {
-        if let (Some(drill), Some(due)) = (&self.drill, self.drill_due())
-            && self.study.current().side_to_move() != drill.side
-        {
-            self.study.push(due);
-        }
-    }
-
-    fn drill_move(&mut self, mv: Move) {
-        let Some(due) = self.drill_due() else { return };
-        let right = mv == due;
-        let board = self.study.current();
-        let known = self.book.moves(board).iter().any(|m| m.mv == mv);
-        let (tried, answer) = (san(board, mv), san(board, due));
-        let piece = board.piece_on(due.from).map_or("piece", piece_name);
-        let Some(drill) = &mut self.drill else { return };
-        if right {
-            drill.tries = 0;
-            drill.note.clear();
-            self.study.push(mv);
-            self.drill_reply();
-            self.refresh();
-            return;
-        }
-        drill.tries += 1;
-        let hint = if drill.tries == 1 {
-            drill.slips += 1;
-            format!("Look for a {piece} move.")
-        } else {
-            format!("The line goes {answer}.")
-        };
-        let what = if known { "is a book move too, but it leaves this line" } else { "is not the move here" };
-        drill.note = format!("{tried} {what}. {hint}");
-        self.picked = None;
-    }
-
-    /// The arrow that shows a move the student has missed twice.
-    pub fn drill_hint(&self) -> Option<Move> {
-        self.drill_due().filter(|_| self.drill.as_ref().is_some_and(|d| d.tries >= 2))
-    }
-
     // Claude
 
     fn facts(&self) -> Facts<'_> {
@@ -794,7 +700,7 @@ impl App {
             game,
             student: match self.mode {
                 Mode::Play => Some(self.student),
-                Mode::Study => self.drill.as_ref().map(|d| d.side),
+                Mode::Study => self.openings.side(),
                 Mode::Review => self.review_side(),
             },
             opening: self.book.opening_of(game).map(|o| format!("{} {}", o.eco, o.name)).unwrap_or_default(),
@@ -902,7 +808,7 @@ impl App {
         self.mode = mode;
         let side = match mode {
             Mode::Play => Some(self.student),
-            Mode::Study => self.drill.as_ref().map(|d| d.side),
+            Mode::Study => self.openings.side(),
             Mode::Review => self.review_side(),
         };
         self.flipped = side == Some(Color::Black);
@@ -938,7 +844,7 @@ impl App {
     }
 
     pub fn go(&mut self, ply: usize) {
-        if self.drill.is_some() {
+        if self.mode == Mode::Study && self.openings.drill.is_some() {
             return;
         }
         self.retry = None;
@@ -1359,23 +1265,6 @@ mod tests {
         app.new_game(Color::White);
         app.on_engine(News::Reply { seq, found: one_line(0, "e7e5") });
         assert!(app.play.plies.is_empty());
-    }
-
-    #[test]
-    fn practice_accepts_the_line_and_points_out_other_moves() {
-        let mut app = fresh();
-        app.show_tab(Tab::Openings);
-        app.open(app.book.search("Ruy Lopez", 5)[0]);
-        app.start_drill(Color::White);
-        play(&mut app, "a2", "a3");
-        assert!(app.study.plies.is_empty() && app.drill_hint().is_none());
-        play(&mut app, "a2", "a3");
-        assert!(app.drill_hint().is_some());
-        while let Some(due) = app.drill_due() {
-            app.make(due);
-        }
-        assert_eq!(app.drill.unwrap().slips, 1);
-        assert_eq!(app.study.plies.len(), DRILL_PLIES);
     }
 
     #[test]

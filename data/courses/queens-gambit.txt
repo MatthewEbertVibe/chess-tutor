@@ -1,0 +1,70 @@
+# Queen's Gambit
+key queens-gambit
+side white
+shelf white
+level Solid and ambitious
+about You offer the c-pawn to pull Black's d-pawn out of the centre. It is hardly a real gambit, because you nearly always get the pawn back.
+plan Win the centre: when Black's d5 pawn goes, play e4.
+plan Use the c-file for your rooks.
+plan In the exchange line, push b4 and b5 to weaken Black's queenside pawns.
+watch Don't rush to win back a pawn on c4. Play e3 and take it with the bishop.
+
+## Black declines
+about The exchange line, with an easy plan to follow.
+d4 | You take the centre. The queen already protects this pawn. {c5 e5}
+d5 | Black stops you from playing e4.
+c4 | The gambit: you offer a side pawn to draw Black's centre pawn away. {c4d5}
+e6 | Black supports d5 with a pawn and declines the offer.
+Nc3 | More pressure on d5, and help for a later e4. {c3d5 c3e4}
+Nf6 | Another defender for d5.
+cxd5 | You settle the centre now, while it suits you.
+exd5 | Black takes back and frees the c8 bishop.
+Bg5 | The bishop comes out before e3 and pins the knight that guards d5. {g5f6}
+Be7 | Black breaks the pin.
+e3 | You support d4 and open the way for the other bishop.
+c6 | Black gives d5 firm support.
+Bd3 | The best diagonal, looking at Black's kingside. {d3h7}
+O-O | Black castles.
+Qc2 | The queen lines up with the bishop against h7. {c2h7}
+Nbd7 | Black develops and protects f6 again.
+Nf3 | You are ready to castle. Afterwards push b4 and b5 to break up Black's pawns. {b2b4}
+
+## Black accepts
+about Black takes the pawn. Stay calm, and it comes back.
+> d4 d5 c4
+dxc4 | Black takes, and gives up the hold on e4.
+e3 | The bishop now attacks c4. {f1c4}
+Nf6 | Black develops instead of trying to keep the pawn, which is right.
+Bxc4 | You have the pawn back and a fine bishop. {c4f7}
+e6 | Black blocks the bishop's diagonal.
+Nf3 | You develop and get ready to castle.
+c5 | Black attacks your centre. {c5d4}
+O-O | Safety first.
+a6 | Black prepares ...b5 to chase your bishop.
+Bb3 | You step back before Black can gain time with ...b5. Next come Nc3, Qe2 and e4. {e3e4}
+
+## Trap: clinging to the pawn
+about Black tries to keep the extra pawn with ...b5. You win material.
+> d4 d5 c4 dxc4 e3
+b5 | Black protects c4 and tries to stay a pawn up.
+a4 | You attack the base of the chain at once. {a4b5}
+c6 | Black supports it.
+axb5 | You take.
+cxb5 | Black takes back, and the long diagonal to a8 is open.
+Qf3 | The queen attacks the rook in the corner, and Black has to give up a piece to save it. {f3a8}
+
+## Against the Slav
+about Black supports d5 with the c-pawn instead.
+> d4 d5 c4
+c6 | The Slav: d5 is protected, and the c8 bishop stays free.
+Nf3 | You develop and keep an eye on e5.
+Nf6 | Black develops too.
+Nc3 | You add pressure on d5. {c3d5}
+dxc4 | Black takes now, planning ...b5 to keep the pawn.
+a4 | You stop ...b5 before it happens. {b5}
+Bf5 | The bishop comes out and guards e4. {f5e4}
+e3 | You go after the c4 pawn. {f1c4}
+e6 | Black opens a path for the other bishop.
+Bxc4 | The pawn is back.
+Bb4 | Black pins your knight to fight for e4. {b4c3}
+O-O | You are castled with a healthy centre. Later you will play for e4. {e3e4}

@@ -1,0 +1,59 @@
+# French Defense
+key french
+side black
+shelf e4
+level Tough counterpuncher
+about Let White take space, then attack the pawn chain at its base with ...c5. You always know where your play is.
+plan Attack d4 with ...c5, ...Nc6 and ...Qb6.
+plan Break with ...f6 when White's chain looks fixed.
+plan Improve the c8 bishop. It starts out badly, so trade it or bring it round through d7.
+watch After ...Bd6 or castling early, look out for the bishop sacrifice on h7. Keep a knight near f6 or f8.
+
+## The advance
+about White locks the centre. Pile up on d4.
+e4 | White takes the centre.
+e6 | You prepare ...d5 with firm support. {e6d5}
+d4 | White takes more space.
+d5 | You challenge e4. {d5e4}
+e5 | White pushes past and gains space on the kingside.
+c5 | Attack the base of the chain straight away. {c5d4}
+c3 | White supports d4. {c3d4}
+Nc6 | More pressure on d4. {c6d4}
+Nf3 | White defends again. {f3d4}
+Qb6 | The queen backs up your c-pawn against d4 and attacks b2 as well. {b6b2 c5d4}
+a3 | White plans b4 to close the queenside.
+Nh6 | The knight is heading for f5. {h6f5}
+b4 | White gains space, but the squares behind the pawn are weaker.
+cxd4 | You open the c-file.
+cxd4 | White takes back.
+Nf5 | A third piece attacks d4, and White is tied to its defence. {f5d4 c6d4 b6d4}
+
+## The exchange
+about White trades on d5. The position is level, and your bad bishop is free.
+> e4 e6 d4 d5
+exd5 | White opens the centre.
+exd5 | You take back, and the c8 bishop can breathe.
+Nf3 | White develops.
+Nf6 | So do you.
+Bd3 | A good square for the bishop.
+Bd6 | You match it. {d6h2}
+O-O | White castles.
+O-O | You castle.
+Bg5 | White pins your knight. {g5f6}
+Bg4 | You pin White's knight too. The game is equal, and the better plan will win. {g4f3}
+
+## The classical line
+about White protects e4 with a knight and pins yours.
+> e4 e6 d4 d5
+Nc3 | White protects e4 and keeps the tension. {c3e4}
+Nf6 | You attack e4 again. {f6e4}
+Bg5 | White pins the knight. {g5f6}
+Be7 | You break the pin.
+e5 | White pushes the knight away. {e5f6}
+Nfd7 | It steps back, ready to support ...c5. {d7c5}
+Bxe7 | White trades your good bishop.
+Qxe7 | You take back and can castle next.
+f4 | White supports e5.
+O-O | Your king is safe.
+Nf3 | White supports d4.
+c5 | The break you always aim for. Next come ...Nc6 and ...f6 against White's centre. {c5d4}

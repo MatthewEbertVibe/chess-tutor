@@ -12,6 +12,7 @@ mod chesscom;
 mod coach;
 mod engine;
 mod look;
+mod openings;
 mod system;
 mod view;
 
@@ -120,6 +121,7 @@ impl eframe::App for Window {
                 News::Errand(n) => self.app.on_errand(n),
             }
         }
+        self.app.today = system::today();
         view::show(ui, &mut self.app);
         for order in std::mem::take(&mut self.app.orders) {
             self.carry_out(order);

@@ -10,11 +10,12 @@ use crate::{
     app::{App, Mode},
     chess::landing,
     look::{ACCENT, DARK, GLOW, IVORY, LIGHT},
+    openings,
 };
 
-const GOOD: Color32 = Color32::from_rgb(0x2F, 0x8F, 0x63);
+pub const GOOD: Color32 = Color32::from_rgb(0x2F, 0x8F, 0x63);
 const ALSO_GOOD: Color32 = Color32::from_rgb(0x7F, 0xB5, 0x9A);
-const DANGER: Color32 = Color32::from_rgb(0xD9, 0x48, 0x3B);
+pub const DANGER: Color32 = Color32::from_rgb(0xD9, 0x48, 0x3B);
 
 /// The cburnett pieces (BSD 3-clause, see `ui/pieces/LICENSE`).
 fn drawing(piece: Piece, side: Color) -> ImageSource<'static> {
@@ -38,6 +39,20 @@ fn drawing(piece: Piece, side: Color) -> ImageSource<'static> {
 fn paint_piece(ui: &Ui, board: &Board, sq: Square, rect: Rect) {
     if let (Some(piece), Some(side)) = (board.piece_on(sq), board.color_on(sq)) {
         Image::new(drawing(piece, side)).paint_at(ui, rect);
+    }
+}
+
+/// A small board to recognise a position by.
+pub fn mini(ui: &Ui, board: &Board, rect: Rect, flipped: bool) {
+    let grid = Grid { rect, flipped };
+    ui.painter().rect_filled(rect, 0.0, LIGHT);
+    for i in 0..64 {
+        let (col, row) = (i % 8, i / 8);
+        let sq = grid.square(col, row);
+        if (col + row) % 2 == 1 {
+            ui.painter().rect_filled(grid.cell(sq), 0.0, DARK);
+        }
+        paint_piece(ui, board, sq, grid.cell(sq));
     }
 }
 
@@ -103,6 +118,7 @@ pub fn show(ui: &mut Ui, app: &mut App, size: f32) {
     for (from, to, color) in arrows(app) {
         draw_arrow(ui.painter(), grid.cell(from).center(), grid.cell(to).center(), grid.side(), color);
     }
+    openings::page::draw_on_board(ui, app, |sq| grid.cell(sq));
     if let (Some(from), Some(at)) = (lifted, response.interact_pointer_pos()) {
         let side = grid.side();
         let inside = rect.shrink(side / 2.0).clamp(at);
@@ -171,13 +187,13 @@ fn draw_arrow(painter: &Painter, from: Pos2, to: Pos2, side: f32, color: Color32
     painter.add(Shape::convex_polygon(vec![neck + wing, to, neck - wing], color, Stroke::NONE));
 }
 
-/// The arrows the student may see: the coach's, the engine's best move, or the line's move after two
-/// misses.
+/// The arrows the student may see: the coach's, the engine's best move, or those of the openings page.
 fn arrows(app: &App) -> Vec<(Square, Square, Color32)> {
     let coached = app.mode == Mode::Play && app.settings.help > 0;
-    let moves: Vec<(Move, Color32)> = if app.mode == Mode::Study {
-        app.drill_hint().map(|m| (m, GLOW)).into_iter().collect()
-    } else if coached {
+    if app.mode == Mode::Study {
+        return openings::page::arrows(app);
+    }
+    let moves: Vec<(Move, Color32)> = if coached {
         let good = app.tip.good.iter().copied().zip([GOOD, ALSO_GOOD]);
         app.tip.bad.iter().map(|&m| (m, DANGER)).chain(good).collect()
     } else if app.shows_lines() {

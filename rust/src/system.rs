@@ -1,11 +1,12 @@
 //! Files, programs and downloads.
 
 use std::{
+    collections::BTreeMap,
     env, fs,
     io::Read,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,8 @@ use ureq::{
     Agent,
     tls::{RootCerts, TlsConfig, TlsProvider},
 };
+
+use crate::openings::memory::Memory;
 
 /// What is kept between runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -23,11 +26,20 @@ pub struct Settings {
     pub level: usize,
     pub explain_mistakes: bool,
     pub help: usize,
+    /// How well each opening line is known.
+    pub lines: BTreeMap<String, Memory>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { engine: String::new(), user: String::new(), level: 3, explain_mistakes: true, help: 2 }
+        Self {
+            engine: String::new(),
+            user: String::new(),
+            level: 3,
+            explain_mistakes: true,
+            help: 2,
+            lines: BTreeMap::new(),
+        }
     }
 }
 
@@ -44,6 +56,11 @@ impl Settings {
             let _ = fs::write(dir.join("settings.json"), text);
         }
     }
+}
+
+/// Days since 1970.
+pub fn today() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400)
 }
 
 /// The folder this app may write in. The Blood version has one of its own, so the two can be compared

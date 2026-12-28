@@ -1,0 +1,49 @@
+# Scandinavian Defense
+key scandinavian
+side black
+shelf e4
+level Quick to learn
+about Challenge e4 on the very first move. White nearly always goes into the same few positions, so there is little to remember.
+plan Put the pawns on c6 and e6 for a solid shell.
+plan Bring the c8 bishop to f5 or g4 before you play ...e6.
+plan Develop fast. Your queen moved early, so don't spend more time on it than you need.
+watch Your queen on a5 can run short of squares. ...c6 gives it a way back to c7 or d8.
+
+## The main line
+about The queen goes to a5, where White can't easily chase it.
+e4 | White takes the centre.
+d5 | You attack the pawn at once. {d5e4}
+exd5 | White takes.
+Qxd5 | You take back with the queen.
+Nc3 | White develops with an attack on her. {c3d5}
+Qa5 | The best square: she is active, hard to chase, and keeps an eye on c3. {a5c3}
+d4 | White takes the centre.
+Nf6 | You develop and watch e4 and d5.
+Nf3 | White develops.
+c6 | This makes a way home for the queen and covers d5 and b5. {a5c7}
+Bc4 | White aims at f7. {c4f7}
+Bf5 | The bishop comes out before the pawns close. {f5c2}
+Bd2 | White threatens to move the c3 knight and hit your queen. {d2a5}
+e6 | You complete the solid shell. If the knight jumps, the queen has d8 or b6. Next: ...Be7, ...Nbd7 and castling.
+
+## White plays 3.Nf3
+about White holds back the knight on b1, so you can pin and develop with speed.
+> e4 d5 exd5 Qxd5
+Nf3 | White doesn't attack the queen yet.
+Bg4 | You pin the knight. {g4f3}
+Be2 | White breaks the pin.
+Nc6 | You develop and prepare to castle queenside.
+d4 | White takes the centre.
+O-O-O | Your rook joins the queen on the d-file, with real pressure on d4. {d8d4 d5d4}
+
+## White pushes 2.e5
+about You get a French Defense with the good bishop already free.
+> e4 d5
+e5 | White avoids the trade and gains space.
+c5 | You make it awkward for White to support e5 with d4. {c5d4}
+Nf3 | White develops.
+Nc6 | You press on e5. {c6e5}
+Bb5 | White pins the knight. {b5c6}
+Bg4 | You pin a knight as well, and your bishop is outside the pawns. {g4f3}
+O-O | White castles.
+e6 | Solid. Continue with ...Nge7, and attack e5 when you can.
