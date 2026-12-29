@@ -1,6 +1,6 @@
 # Chess Tutor, in Blood
 
-A native desktop chess coach for Windows, written in [Blood](https://github.com/anomalyco/blood). It is a second take on the MCP app in the rest of this repository: same idea, but a window of its own.
+A native desktop chess coach for Windows, written in [Blood](https://github.com/anomalyco/blood). The [Rust version](../rust/README.md) has since gained opening courses, a 3D board and fuller game reviews.
 
 ![The app on Windows, with the Ruy Lopez open on the Openings page](../docs/images/blood-app.jpg)
 

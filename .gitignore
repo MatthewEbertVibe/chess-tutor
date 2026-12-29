@@ -1,5 +1,4 @@
-# dependencies and build output
-node_modules/
+# build output
 dist/
 
 # local Claude Code settings (permissions etc.) are per-machine
