@@ -20,7 +20,7 @@ use crate::{
         host::{Job, News, Search},
         uci::{self, Analysis, Score},
     },
-    openings::Openings,
+    openings::{self, Openings},
     system::Settings,
 };
 
@@ -296,11 +296,21 @@ impl App {
 
     /// Whether the opponent, rather than the student, is to move in a live game.
     fn opponents_turn(&self) -> bool {
-        self.mode == Mode::Play
-            && self.engine_ready()
-            && self.play.at_end()
-            && self.board().side_to_move() != self.student
-            && self.play.outcome() == Outcome::Playing
+        let student = match self.mode {
+            Mode::Play => Some(self.student),
+            Mode::Study => self.openings.branch.as_ref().filter(|_| self.settings.filters.auto).map(|b| b.side),
+            Mode::Review => None,
+        };
+        let game = self.game();
+        self.engine_ready()
+            && game.at_end()
+            && student.is_some_and(|side| side != game.current().side_to_move())
+            && game.outcome() == Outcome::Playing
+    }
+
+    /// Whether the moves on the board are graded: not those of an opening being learned.
+    fn grades(&self) -> bool {
+        self.mode != Mode::Study || self.openings.branch.is_some()
     }
 
     /// Whether the coach has something to say about the live game.
@@ -352,7 +362,7 @@ impl App {
 
     /// Queues every position of the game that has not been looked at closely enough to grade.
     fn grade_rest(&mut self) {
-        if !self.engine_ready() || self.mode == Mode::Study {
+        if !self.engine_ready() || !self.grades() {
             return;
         }
         let game = self.game();
@@ -369,7 +379,7 @@ impl App {
 
     /// Works out the grades that the analyses so far allow.
     fn regrade(&mut self) {
-        let graded = |i| if self.mode == Mode::Study { None } else { self.verdict_of(self.game(), i) };
+        let graded = |i| if self.grades() { self.verdict_of(self.game(), i) } else { None };
         self.verdicts = (0..self.game().plies.len()).map(graded).collect();
         self.advise();
     }
@@ -481,7 +491,7 @@ impl App {
             game.push(mv);
         }
         // The coach looks at the move before the opponent does.
-        self.held = self.settings.help > 0 && self.opponents_turn();
+        self.held = self.mode == Mode::Play && self.settings.help > 0 && self.opponents_turn();
         self.refresh();
         self.judge_held();
         self.ask_reply();
@@ -500,21 +510,30 @@ impl App {
     }
 
     /// Sets the opponent thinking when it is their turn.
-    fn ask_reply(&mut self) {
-        if self.held || self.paused || self.thinking || !self.opponents_turn() {
-            return;
+    pub fn ask_reply(&mut self) {
+        // Only the live game waits for the coach.
+        let waiting = self.mode == Mode::Play && (self.held || self.paused);
+        if !waiting && !self.thinking && self.opponents_turn() {
+            self.answer();
         }
-        if self.play.at < BOOK_PLIES
+    }
+
+    /// Plays the opponent's move from the book, or sets Stockfish looking for one.
+    pub fn answer(&mut self) {
+        if self.game().at < BOOK_PLIES
             && let Some(mv) = self.pick_book()
         {
-            self.play.push(mv);
+            self.game_mut().push(mv);
             self.refresh();
+            return;
+        }
+        if !self.engine_ready() {
             return;
         }
         let level = uci::level(self.settings.level);
         self.thinking = true;
         self.reply_seq += 1;
-        let fen = self.play.current().to_string();
+        let fen = self.board().to_string();
         let search = Search { seq: self.reply_seq, fen, depth: level.depth, lines: level.lines };
         self.orders.push(Order::Engine(Job::Reply(search)));
     }
@@ -522,7 +541,7 @@ impl App {
     /// A book move, commoner ones more often; rare sidelines are left out.
     fn pick_book(&mut self) -> Option<Move> {
         let roll = self.roll();
-        let moves = self.book.moves(self.play.current());
+        let moves = self.book.moves(self.board());
         let floor = moves.first()?.weight / 25;
         let main: Vec<&BookMove> = moves.iter().filter(|m| m.weight > floor).collect();
         let total: u32 = main.iter().map(|m| m.weight).sum();
@@ -536,7 +555,7 @@ impl App {
         main.first().map(|m| m.mv)
     }
 
-    fn stop_reply(&mut self) {
+    pub fn stop_reply(&mut self) {
         self.held = false;
         self.paused = false;
         if self.thinking {
@@ -770,6 +789,9 @@ impl App {
             return;
         };
         let ask = match self.mode {
+            Mode::Study if self.openings.page == openings::study::Page::Branch => {
+                "The student has left the opening to try moves out. Explain what the last move did, whether it was good, and what each side should aim for next."
+            }
             Mode::Study => "Explain the idea behind the last move and what each side wants in this opening position.",
             Mode::Play if self.settings.help == 2 => {
                 "Explain what matters in this position for the student. If it is the student's turn, explain why the engine's first choice is good, and what to watch out for."
@@ -822,7 +844,7 @@ impl App {
     }
 
     fn show(&mut self, mode: Mode) {
-        if mode != Mode::Play {
+        if mode != Mode::Play || self.mode != Mode::Play {
             // The game is picked up again when the student comes back to it.
             let paused = self.paused;
             self.stop_reply();
@@ -1170,11 +1192,12 @@ impl App {
             News::Reply { seq, found } if seq == self.reply_seq && self.thinking => {
                 self.thinking = false;
                 // The student may be looking back at an earlier move.
-                self.play.at = self.play.plies.len();
+                let game = self.game_mut();
+                game.at = game.plies.len();
                 let roll = self.roll();
                 let choice = uci::pick(&found, uci::level(self.settings.level), roll);
-                if let Some(mv) = choice.and_then(|m| chess::from_uci(self.play.current(), m)) {
-                    self.play.push(mv);
+                if let Some(mv) = choice.and_then(|m| chess::from_uci(self.board(), m)) {
+                    self.game_mut().push(mv);
                     self.refresh();
                 }
             }
@@ -1228,7 +1251,7 @@ impl App {
 }
 
 /// What the coach says about a move that has been played.
-fn verdict_text(game: &Game, i: usize, verdict: &Verdict) -> String {
+pub fn verdict_text(game: &Game, i: usize, verdict: &Verdict) -> String {
     let name = &game.plies[i].san;
     let better = verdict.best.map(|b| san(game.position_at(i), b));
     match (verdict.grade, better) {

@@ -13,6 +13,15 @@ The Openings page is no longer the same as the Blood version's:
 - **The map.** Every named opening, with its name on the board where the move lands. Click a square or a row to follow it.
 - **Search.** Any of the 3,865 named lines can be walked through and practised too.
 
+### Playing on from an opening
+
+**Start playing from here**, in a lesson, on the map or after a practice line, lets you leave the opening and try moves for either side. **Back to the lesson** (or map, or practice) returns to exactly where you left.
+
+- **What they may play** lists the other side's likely moves: Stockfish's three best with scores, and the book's. Each shows how play may go on, and a click plays it. On your turn the list shows your own choices.
+- **Filters** turn each part on and off: their moves, my moves, Stockfish, the book, and the arrows. The app remembers them.
+- **Let Stockfish answer** plays one reply at the level set on the Play page. "Stockfish answers by itself" does so after every move; step back to see what else they could have played.
+- Your moves are graded as you go, once Stockfish is connected.
+
 The lessons are plain text in [`data/courses`](../data/courses/README.md).
 
 ## Other differences
@@ -68,5 +77,5 @@ To look at the 3D board without opening a window, set `BOARD_SHOTS` to a folder 
 | `view.rs`, `board.rs`, `look.rs` | The pages, the board and the controls, drawn with `egui`           |
 | `review_page.rs`, `badge.rs`     | The Review tab with its graphs, and the badges for move grades     |
 | `system.rs`                      | Settings, programs and HTTPS                                       |
-| `openings/`                      | Lessons, practice, the map, and how well each line is known        |
+| `openings/`                      | Lessons, practice, the map, playing on, and what is known          |
 | `board3d/`                       | The 3D board: its shapes, camera and `wgpu` renderer               |

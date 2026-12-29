@@ -97,6 +97,10 @@ fn player(ui: &mut Ui, app: &App, side: Color) {
     let name = match app.mode {
         Mode::Play if side == app.student => "You".to_owned(),
         Mode::Play if app.engine_ready() => format!("Stockfish, level {}", app.settings.level),
+        Mode::Study if app.openings.page == Page::Branch && Some(side) == app.openings.side() => "You".to_owned(),
+        Mode::Study if app.openings.page == Page::Branch && app.settings.filters.auto && app.engine_ready() => {
+            format!("Stockfish, level {}", app.settings.level)
+        }
         Mode::Play | Mode::Study => side_name(side).to_owned(),
         Mode::Review => match (game.tag(side_name(side)), game.tag(&format!("{}Elo", side_name(side)))) {
             ("" | "?", _) => side_name(side).to_owned(),
@@ -184,7 +188,7 @@ pub fn engine_note(ui: &mut Ui, app: &mut App, need: &str) {
     }
 }
 
-fn ending(game: &Game) -> Option<String> {
+pub fn ending(game: &Game) -> Option<String> {
     Some(match game.outcome() {
         Outcome::Playing => return None,
         Outcome::Checkmate => format!("Checkmate. {} wins.", side_name(!game.current().side_to_move())),

@@ -15,7 +15,7 @@ use ureq::{
     tls::{RootCerts, TlsConfig, TlsProvider},
 };
 
-use crate::openings::memory::Memory;
+use crate::openings::{branch::Filters, memory::Memory};
 
 /// What is kept between runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -27,6 +27,8 @@ pub struct Settings {
     pub explain_mistakes: bool,
     pub help: usize,
     pub board_3d: bool,
+    /// What is on show while playing on from an opening.
+    pub filters: Filters,
     /// How well each opening line is known.
     pub lines: BTreeMap<String, Memory>,
 }
@@ -40,6 +42,7 @@ impl Default for Settings {
             explain_mistakes: true,
             help: 2,
             board_3d: false,
+            filters: Filters::default(),
             lines: BTreeMap::new(),
         }
     }

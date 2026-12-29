@@ -9,6 +9,7 @@ use eframe::egui::{
 };
 
 use super::{
+    branch::{Choice, Filters},
     course::{Course, Shelf},
     memory::State,
     study::{Page, ROADS, Topic},
@@ -20,9 +21,9 @@ use crate::{
     coach::review::{Grade, side_name},
     look::{
         ACCENT, BG, GLOW, IVORY, LINE, MUTED, PANEL, RAISED, TEXT, at_right, button, choice, field, grade_color, list,
-        list_row, main_button, note, panel, quiet_button, strong,
+        list_row, main_button, note, panel, quiet_button, strong, toggle,
     },
-    view::moves,
+    view::{ending, engine_note, moves},
 };
 
 const SHELVES: [(Shelf, &str); 3] =
@@ -35,6 +36,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         Page::Lesson => lesson(ui, app),
         Page::Practice => practice(ui, app),
         Page::Map => map(ui, app),
+        Page::Branch => branch(ui, app),
     }
 }
 
@@ -357,6 +359,9 @@ fn lesson(ui: &mut Ui, app: &mut App) {
         } else if let Some(side) = practise {
             app.practise(topic, side);
         }
+        if app.openings.page == Page::Lesson {
+            play_from_here(ui, app);
+        }
     });
     if app.openings.page == Page::Lesson {
         moves(ui, app);
@@ -403,6 +408,9 @@ fn practice(ui: &mut Ui, app: &mut App) {
             }
         } else {
             finished(ui, app, topic, &drill);
+            if app.drill_due().is_none() {
+                play_from_here(ui, app);
+            }
         }
     });
     if app.openings.page == Page::Practice {
@@ -468,6 +476,9 @@ fn map(ui: &mut Ui, app: &mut App) {
             }
         });
     });
+    if app.openings.page == Page::Map {
+        play_from_here(ui, app);
+    }
     if app.openings.page != Page::Map {
         return;
     }
@@ -576,14 +587,166 @@ fn stop(ui: &mut Ui, san: &str, name: &str, here: bool) -> bool {
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+// Playing on
+
+fn play_from_here(ui: &mut Ui, app: &mut App) {
+    if button(ui, "Start playing from here") {
+        app.start_branch();
+    }
+}
+
+fn branch(ui: &mut Ui, app: &mut App) {
+    let Some(left) = app.openings.branch.as_ref().map(|b| b.left_page()) else { return };
+    let back = match left {
+        Page::Map => "Back to the map",
+        Page::Practice => "Back to practice",
+        _ => "Back to the lesson",
+    };
+    ui.horizontal(|ui| {
+        if main_button(ui, back) {
+            app.leave_branch();
+        }
+        at_right(ui, |ui| {
+            if quiet_button(ui, "Start over") {
+                app.restart_branch();
+            }
+        });
+    });
+    if app.openings.page != Page::Branch {
+        return;
+    }
+    let see = app.settings.filters;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        // The first two have the longest names.
+        let (long, short) = (102.0, (ui.available_width() - 16.0 - 204.0) / 3.0);
+        let filters: [(&str, bool, fn(&mut Filters)); 5] = [
+            ("Their moves", see.theirs, |f| f.theirs = !f.theirs),
+            ("My moves", see.mine, |f| f.mine = !f.mine),
+            ("Stockfish", see.engine, |f| f.engine = !f.engine),
+            ("Book", see.book, |f| f.book = !f.book),
+            ("Arrows", see.arrows, |f| f.arrows = !f.arrows),
+        ];
+        for (i, (name, on, flip)) in filters.into_iter().enumerate() {
+            if choice(ui, name, on, if i < 2 { long } else { short }) {
+                app.change_filters(flip);
+            }
+        }
+    });
+    if toggle(ui, "Stockfish answers by itself", see.auto) {
+        app.change_filters(|f| f.auto = !f.auto);
+    }
+    engine_note(ui, app, "Connect Stockfish to see its lines and have it answer. The book's moves work without it.");
+    if app.tab != crate::app::Tab::Openings {
+        return;
+    }
+    if let Some((text, grade)) = app.branch_verdict() {
+        note(ui, text, grade_color(grade));
+    }
+    let theirs = app.rival_to_move();
+    if let Some(how) = ending(&app.study) {
+        ui.label(strong(how, 15.0));
+    } else {
+        ui.horizontal(|ui| {
+            ui.label(strong(if theirs { "What they may play" } else { "What you can play" }, 14.0));
+            at_right(ui, |ui| {
+                if app.thinking {
+                    ui.label(RichText::new("Stockfish is thinking...").color(MUTED));
+                } else if app.can_answer() && button(ui, "Let Stockfish answer") {
+                    app.let_answer();
+                }
+            });
+        });
+        choices(ui, app, theirs);
+    }
+    moves(ui, app);
+}
+
+/// The moves that may come next, each a button that plays it.
+fn choices(ui: &mut Ui, app: &mut App, theirs: bool) {
+    let see = app.settings.filters;
+    let found = app.choices();
+    if found.is_empty() {
+        let shown = if theirs { see.theirs } else { see.mine };
+        let why = if !shown || !(see.engine || see.book) {
+            "Hidden. Turn on the filters above to see them."
+        } else if see.engine && app.engine_ready() && app.now().is_none() {
+            "Looking at the position..."
+        } else {
+            "Nothing to show with these filters."
+        };
+        note(ui, why, MUTED);
+        return;
+    }
+    let mut take = None;
+    // Leaves room for the moves played.
+    let height = (ui.available_height() - 130.0).max(90.0);
+    ScrollArea::vertical().id_salt("choices").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+        ui.set_max_width(ui.available_width() - 10.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for one in &found {
+            if choice_row(ui, one, theirs) {
+                take = Some(one.mv);
+            }
+        }
+    });
+    if let Some(mv) = take {
+        app.make(mv);
+    }
+}
+
+fn choice_row(ui: &mut Ui, one: &Choice, theirs: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {}", one.san, one.name)));
+    if ui.is_rect_visible(rect) {
+        let lit = response.hovered() || response.has_focus();
+        ui.painter().rect_filled(rect, 6.0, if lit { RAISED } else { PANEL });
+        let bar = Rect::from_min_size(rect.min + vec2(4.0, 8.0), vec2(3.0, rect.height() - 16.0));
+        ui.painter().rect_filled(bar, 1.5, choice_color(one, theirs));
+        text_at(ui, rect.min + vec2(14.0, 4.0), 58.0, 1, strong(&one.san, 13.5), TEXT);
+        let tag = match (&one.score, one.book) {
+            (Some(score), true) => format!("Book   {score}"),
+            (Some(score), false) => score.clone(),
+            (None, _) => "Book".to_owned(),
+        };
+        let font = FontId::proportional(12.5);
+        let tag = ui.painter().text(rect.right_top() + vec2(-10.0, 5.0), Align2::RIGHT_TOP, tag, font, TEXT);
+        let left = rect.left() + 74.0;
+        text_at(ui, pos2(left, rect.top() + 5.0), tag.left() - left - 8.0, 1, RichText::new(one.name).size(12.5), GLOW);
+        let below = rect.min + vec2(14.0, 22.0);
+        text_at(ui, below, rect.width() - 24.0, 1, RichText::new(&one.line).size(12.5), MUTED);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// Red for the other side's best moves, green for the student's, blue for those only the book has.
+fn choice_color(one: &Choice, theirs: bool) -> Color32 {
+    match (&one.score, theirs) {
+        (None, _) => BOOK,
+        (Some(_), true) => DANGER,
+        (Some(_), false) => GOOD,
+    }
+}
+
 // On the board
 
+const BOOK: Color32 = Color32::from_rgb(0x5B, 0x7F, 0xB0);
+
 pub fn arrows(app: &App) -> Vec<(Square, Square, Color32)> {
+    if app.openings.page == Page::Branch {
+        if !app.settings.filters.arrows {
+            return Vec::new();
+        }
+        let (board, theirs) = (app.board(), app.rival_to_move());
+        let drawn = |c: &Choice| (c.mv.from, landing(board, c.mv), choice_color(c, theirs));
+        // The best move is drawn last, on top.
+        return app.choices().iter().take(ROADS).rev().map(drawn).collect();
+    }
     let paint = |main| match (app.openings.page, main) {
         (Page::Lesson, true) => GOOD,
         (Page::Lesson, false) => DANGER,
         (_, true) => GLOW,
-        (_, false) => Color32::from_rgb(0x5B, 0x7F, 0xB0),
+        (_, false) => BOOK,
     };
     app.study_arrows().into_iter().map(|(from, to, main)| (from, to, paint(main))).collect()
 }

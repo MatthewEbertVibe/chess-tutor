@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use cozy_chess::{Color, Move, Square};
 
 use super::{
+    branch::Branch,
     course::{self, Course, Note, Shelf},
     memory::{Memory, State},
 };
@@ -28,6 +29,8 @@ pub enum Page {
     Lesson,
     Practice,
     Map,
+    /// Playing on from a position of any of the others.
+    Branch,
 }
 
 /// What a lesson or practice is about.
@@ -65,7 +68,8 @@ pub struct Openings {
     /// About a move that the lesson does not have.
     pub remark: String,
     /// The page that the map was opened from, and its place in the line.
-    left: Option<(Page, usize)>,
+    pub(super) left: Option<(Page, usize)>,
+    pub branch: Option<Branch>,
 }
 
 impl Openings {
@@ -80,6 +84,7 @@ impl Openings {
             drill: None,
             remark: String::new(),
             left: None,
+            branch: None,
         }
     }
 
@@ -103,6 +108,7 @@ impl Openings {
             Page::Library | Page::Map => None,
             Page::Practice => self.drill.as_ref().map(|d| d.side),
             Page::Course | Page::Lesson => self.course().map(|c| c.side),
+            Page::Branch => self.branch.as_ref().map(|b| b.side),
         }
     }
 
@@ -138,6 +144,7 @@ impl App {
         self.openings.topic = topic;
         self.openings.remark.clear();
         self.openings.left = None;
+        self.openings.branch = None;
         if page != Page::Practice {
             self.openings.drill = None;
         }
@@ -324,8 +331,9 @@ impl App {
                     Some((due, _)) if due == mv => false,
                     Some((_, name)) => {
                         let tried = san(self.board(), mv);
-                        self.openings.remark =
-                            format!("The lesson goes on with {name}. To see where {tried} leads, open the map.");
+                        self.openings.remark = format!(
+                            "The lesson goes on with {name}. To see where {tried} leads, start playing from here."
+                        );
                         self.picked = None;
                         true
                     }
@@ -339,7 +347,7 @@ impl App {
                 self.open_map();
                 false
             }
-            Page::Map => false,
+            Page::Map | Page::Branch => false,
         }
     }
 
@@ -456,7 +464,7 @@ impl App {
                 let mine = self.openings.side().is_none_or(|side| board.side_to_move() != side);
                 self.lesson_note().arrows.into_iter().map(|(a, b)| (a, b, mine)).collect()
             }
-            Page::Library | Page::Course => Vec::new(),
+            Page::Library | Page::Course | Page::Branch => Vec::new(),
         }
     }
 }
