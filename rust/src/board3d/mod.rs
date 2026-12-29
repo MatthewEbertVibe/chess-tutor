@@ -394,6 +394,13 @@ mod tests {
 
     const DESK: egui::Vec2 = egui_vec2(1220.0, 800.0);
 
+    /// Textures are kept for `keep`, and egui's debug builds panic if any are dropped unused.
+    impl Drop for Desk {
+        fn drop(&mut self) {
+            self.textures.clear();
+        }
+    }
+
     impl Desk {
         fn new() -> Self {
             let ctx = egui::Context::default();
